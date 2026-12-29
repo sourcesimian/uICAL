@@ -15,20 +15,31 @@ namespace uICAL {
     class DateTime : public Base {
         public:
             DateTime();
-            DateTime(const string& datetime);
+            explicit DateTime(const string& datetime);
             DateTime(const string& datetime, const TZMap_ptr& tzmap);
             DateTime(const string& datetime, const string& tzid, const TZMap_ptr& tzmap);
             DateTime(const DateStamp& datestamp, const TZ_ptr& tz);
-            DateTime(const DateStamp& datestamp, const TZ_ptr& tz, const bool dateOnly);
-            DateTime(seconds_t epochSeconds);
+            DateTime(const DateStamp& datestamp, const TZ_ptr& tz, bool dateOnly);
+            explicit DateTime(seconds_t epochSeconds);
             DateTime(seconds_t epochSeconds, const TZ_ptr& tz);
-            DateTime(seconds_t epochSeconds, const TZ_ptr& tz, const bool dateOnly);
+            DateTime(seconds_t epochSeconds, const TZ_ptr& tz, bool dateOnly);
             DateTime(const DateTime&) = default;
+            DateTime(DateTime&&) = default;
+            DateTime& operator = (const DateTime& dt) = default;
+            DateTime& operator = (DateTime&& dt) = default;
 
-            void str(ostream& out) const;
+            // Non-throwing parser for RFC 5545 DATE / DATE-TIME values with optional TZID parameter
+            static bool parse(const string& value,
+                              const string& tzid,
+                              const TZMap_ptr& tzmap,
+                              DateTime& out,
+                              bool ignoreUnknownTZID = false);
+
+            void str(ostream& out) const override;
 
             bool valid() const;
             bool isDateOnly() const;
+            seconds_t epochSeconds() const;
 
             DateStamp datestamp() const;
             DateStamp datestamp(const TZ_ptr& tz) const;
@@ -38,21 +49,21 @@ namespace uICAL {
             };
 
             static unsigned daysUntil(DateTime::Day today, DateTime::Day then);
-            static unsigned daysUntil(DateTime::Day today, int index, DateTime::Day then, unsigned span);
+            static int daysUntil(DateTime::Day today, int index, DateTime::Day then, unsigned span);
             static DateTime::Day dayOfWeekAfter(DateTime::Day today, unsigned days);
 
             void ensureAware(const DateTime& dt);
 
-            DateTime& operator = (const DateTime& dt);
-            DatePeriod operator + (const DateTime& dt) const;
             DatePeriod operator - (const DateTime& dt) const;
             DateTime operator + (const DatePeriod& dp) const;
             DateTime operator - (const DatePeriod& dp) const;
 
             bool operator > (const DateTime& dt) const;
+            bool operator >= (const DateTime& dt) const;
             bool operator < (const DateTime& dt) const;
             bool operator <= (const DateTime& dt) const;
             bool operator == (const DateTime& dt) const;
+            bool operator != (const DateTime& dt) const;
 
             TZ_ptr tz;
 

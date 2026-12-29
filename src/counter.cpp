@@ -6,6 +6,7 @@
 #include "uICAL/error.h"
 #include "uICAL/util.h"
 #include "uICAL/logging.h"
+#include "uICAL/datecalc.h"
 #include "uICAL/counter.h"
 
 namespace uICAL {
@@ -20,29 +21,15 @@ namespace uICAL {
         out << "<" << this->name() << ">";
     }
 
-    bool operator > (const Counter_ptr& a, const Counter_ptr& b) {
-        return a->value() > b->value();
+    // -------------------------------------------------------------------------
+    // BySecondCounter
+    // -------------------------------------------------------------------------
+    Counter_ptr BySecondCounter::init(const values_t& values) {
+        return std::make_shared<BySecondCounter>(values);
     }
 
-    bool operator < (const Counter_ptr& a, const Counter_ptr& b) {
-        return a->value() < b->value();
-    }
-
-    bool operator <= (const Counter_ptr& a, const Counter_ptr& b) {
-        return a->value() <= b->value();
-    }
-
-    bool operator == (const Counter_ptr& a, const Counter_ptr& b) {
-        return a->value() == b->value();
-    }
-
-    Counter_ptr BySecondCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new BySecondCounter(values));
-    }
-
-    Counter_ptr BySecondCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new BySecondCounter(values));
+    Counter_ptr BySecondCounter::init(value_t value) {
+        return std::make_shared<BySecondCounter>(values_t{value});
     }
 
     DateStamp BySecondCounter::value() const {
@@ -51,26 +38,27 @@ namespace uICAL {
         return now;
     }
 
-    bool BySecondCounter::syncLock(const DateStamp& from, const DateStamp& now) const
-    {
+    bool BySecondCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
         return from.second <= now.second;
     }
 
     const string BySecondCounter::name() const { return "BySecond"; }
 
+    // -------------------------------------------------------------------------
+    // ByMinuteCounter
+    // -------------------------------------------------------------------------
+    Counter_ptr ByMinuteCounter::init(const values_t& values) {
+        return std::make_shared<ByMinuteCounter>(values);
+    }
+
+    Counter_ptr ByMinuteCounter::init(value_t value) {
+        return std::make_shared<ByMinuteCounter>(values_t{value});
+    }
+
     bool ByMinuteCounter::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.second = 0;
-        return CounterT::reset(_base);
-    }
-
-    Counter_ptr ByMinuteCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new ByMinuteCounter(values));
-    }
-
-    Counter_ptr ByMinuteCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByMinuteCounter(values));
+        DateStamp b = base;
+        b.second = 0;
+        return CounterT::reset(b);
     }
 
     DateStamp ByMinuteCounter::value() const {
@@ -85,20 +73,22 @@ namespace uICAL {
 
     const string ByMinuteCounter::name() const { return "ByMinute"; }
 
-    Counter_ptr ByHourCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new ByHourCounter(values));
+    // -------------------------------------------------------------------------
+    // ByHourCounter
+    // -------------------------------------------------------------------------
+    Counter_ptr ByHourCounter::init(const values_t& values) {
+        return std::make_shared<ByHourCounter>(values);
     }
 
-    Counter_ptr ByHourCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByHourCounter(values));
+    Counter_ptr ByHourCounter::init(value_t value) {
+        return std::make_shared<ByHourCounter>(values_t{value});
     }
 
     bool ByHourCounter::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.second = 0;
-        _base.minute = 0;
-        return CounterT::reset(_base);
+        DateStamp b = base;
+        b.second = 0;
+        b.minute = 0;
+        return CounterT::reset(b);
     }
 
     DateStamp ByHourCounter::value() const {
@@ -113,69 +103,67 @@ namespace uICAL {
 
     const string ByHourCounter::name() const { return "ByHour"; }
 
-    Counter_ptr ByMonthDayCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new ByMonthDayCounter(values));
+    // -------------------------------------------------------------------------
+    // ByMonthDayCounter (resolves negative/positive days & sorts chronologically)
+    // -------------------------------------------------------------------------
+    Counter_ptr ByMonthDayCounter::init(const values_t& values, InvalidDateMode mode) {
+        return std::make_shared<ByMonthDayCounter>(values, mode);
     }
 
-    Counter_ptr ByMonthDayCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByMonthDayCounter(values));
+    Counter_ptr ByMonthDayCounter::init(value_t value, InvalidDateMode mode) {
+        return std::make_shared<ByMonthDayCounter>(values_t{value}, mode);
     }
 
     bool ByMonthDayCounter::reset(const DateStamp& base) {
-        if (!CounterT::reset(base)) {
-            return false;
-        }
-        // Check if initial value is valid for this month.
-        int daysInMonth = (int)this->base.daysInMonth();
-        if (getInvalidDateMode() == InvalidDateMode::SKIP) {
-            // RFC 5545 SKIP: Skip to next valid value or signal exhaustion
-            while (*this->it > daysInMonth || (*this->it < 0 && (-*this->it) > daysInMonth)) {
-                if (!CounterT::next()) {
-                    return false;  // No valid days in this month
+        this->base = base;
+        this->resolvedDays.clear();
+        this->resolvedIdx = 0;
+
+        int daysInMonth = static_cast<int>(this->base.daysInMonth());
+        if (daysInMonth <= 0) return false;
+
+        for (int v : this->values) {
+            if (v > 0) {
+                if (v <= daysInMonth) {
+                    this->resolvedDays.push_back(static_cast<unsigned>(v));
+                } else if (this->mode == InvalidDateMode::BACKWARD) {
+                    this->resolvedDays.push_back(static_cast<unsigned>(daysInMonth));
+                }
+            } else if (v < 0) {
+                int resolved = daysInMonth + v + 1;
+                if (resolved >= 1) {
+                    this->resolvedDays.push_back(static_cast<unsigned>(resolved));
+                } else if (this->mode == InvalidDateMode::BACKWARD) {
+                    this->resolvedDays.push_back(1u);
                 }
             }
         }
-        // BACKWARD mode: value() will clamp to valid range, no skipping needed
+
+        if (this->resolvedDays.empty()) {
+            return false;
+        }
+        std::sort(this->resolvedDays.begin(), this->resolvedDays.end());
+        this->resolvedDays.erase(
+            std::unique(this->resolvedDays.begin(), this->resolvedDays.end()),
+            this->resolvedDays.end());
         return true;
     }
 
     DateStamp ByMonthDayCounter::value() const {
         DateStamp now = this->base;
-        int daysInMonth = (int)now.daysInMonth();
-        if (*this->it > 0) {
-            if (getInvalidDateMode() == InvalidDateMode::BACKWARD && *this->it > daysInMonth) {
-                // Clamp to last day of month (e.g., Feb 29->28 in non-leap year)
-                now.day = daysInMonth;
-            } else {
-                now.day = *this->it;
-            }
-        }
-        else {
-            int day = daysInMonth + *this->it + 1;
-            if (getInvalidDateMode() == InvalidDateMode::BACKWARD && day < 1) {
-                now.day = 1;  // Clamp to first day
-            } else {
-                now.day = day;
-            }
+        if (this->resolvedIdx < this->resolvedDays.size()) {
+            now.day = this->resolvedDays[this->resolvedIdx];
         }
         return now;
     }
 
     bool ByMonthDayCounter::next() {
-        bool ret = CounterT::next();
-        if (ret && getInvalidDateMode() == InvalidDateMode::SKIP) {
-            // RFC 5545 SKIP: Skip day values that don't exist in the current month
-            int daysInMonth = (int)this->base.daysInMonth();
-            while (*this->it > daysInMonth || (*this->it < 0 && (-*this->it) > daysInMonth)) {
-                ret = CounterT::next();
-                if (!ret) {
-                    return false;
-                }
-            }
+        ++this->resolvedIdx;
+        if (this->resolvedIdx >= this->resolvedDays.size()) {
+            this->resolvedIdx = 0;
+            return false;
         }
-        // BACKWARD mode: value() will clamp, no skipping needed
-        return ret;
+        return true;
     }
 
     bool ByMonthDayCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
@@ -184,40 +172,44 @@ namespace uICAL {
 
     const string ByMonthDayCounter::name() const { return "ByMonthDay"; }
 
-    Counter_ptr ByWeekNoCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new ByWeekNoCounter(values));
+    // -------------------------------------------------------------------------
+    // ByWeekNoCounter
+    // -------------------------------------------------------------------------
+    Counter_ptr ByWeekNoCounter::init(const values_t& values, DateTime::Day wkst) {
+        return std::make_shared<ByWeekNoCounter>(values, wkst);
     }
 
-    Counter_ptr ByWeekNoCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByWeekNoCounter(values));
+    Counter_ptr ByWeekNoCounter::init(value_t value, DateTime::Day wkst) {
+        return std::make_shared<ByWeekNoCounter>(values_t{value}, wkst);
     }
 
     DateStamp ByWeekNoCounter::value() const {
         DateStamp now = this->base;
-        now.setWeekNo(*this->it);
+        now.setWeekNo(*this->it, this->wkst);
         return now;
     }
 
     bool ByWeekNoCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
-        return from.weekNo() <= now.weekNo();
+        return from.weekNo(this->wkst) <= now.weekNo(this->wkst);
     }
 
     const string ByWeekNoCounter::name() const { return "ByWeekNo"; }
 
-    Counter_ptr ByMonthCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new ByMonthCounter(values));
+    // -------------------------------------------------------------------------
+    // ByMonthCounter
+    // -------------------------------------------------------------------------
+    Counter_ptr ByMonthCounter::init(const values_t& values) {
+        return std::make_shared<ByMonthCounter>(values);
     }
 
-    Counter_ptr ByMonthCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByMonthCounter(values));
+    Counter_ptr ByMonthCounter::init(value_t value) {
+        return std::make_shared<ByMonthCounter>(values_t{value});
     }
 
     bool ByMonthCounter::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.day = 1;
-        return CounterT::reset(_base);
+        DateStamp b = base;
+        b.day = 1;
+        return CounterT::reset(b);
     }
 
     DateStamp ByMonthCounter::value() const {
@@ -232,71 +224,69 @@ namespace uICAL {
 
     const string ByMonthCounter::name() const { return "ByMonth"; }
 
-    Counter_ptr ByYearDayCounter::init(const values_t values) {
-        return Counter_ptr((Counter*)new ByYearDayCounter(values));
+    // -------------------------------------------------------------------------
+    // ByYearDayCounter (fixed negative offset: daysInYear + v, not +1)
+    // -------------------------------------------------------------------------
+    Counter_ptr ByYearDayCounter::init(const values_t& values, InvalidDateMode mode) {
+        return std::make_shared<ByYearDayCounter>(values, mode);
     }
 
-    Counter_ptr ByYearDayCounter::init(const value_t value) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByYearDayCounter(values));
+    Counter_ptr ByYearDayCounter::init(value_t value, InvalidDateMode mode) {
+        return std::make_shared<ByYearDayCounter>(values_t{value}, mode);
     }
 
     bool ByYearDayCounter::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.day = 1;
-        _base.month = 1;
-        if (!CounterT::reset(_base)) {
-            return false;
-        }
-        // Check if initial value is valid for this year.
-        int daysInYear = (int)this->base.daysInYear();
-        if (getInvalidDateMode() == InvalidDateMode::SKIP) {
-            // RFC 5545 SKIP: Skip to next valid value or signal exhaustion
-            while (*this->it > daysInYear || (*this->it < 0 && (-*this->it) > daysInYear)) {
-                if (!CounterT::next()) {
-                    return false;  // No valid days in this year
+        DateStamp b = base;
+        b.month = 1;
+        b.day = 1;
+        this->base = b;
+        this->resolvedOffsets.clear();
+        this->resolvedIdx = 0;
+
+        int daysInYear = static_cast<int>(this->base.daysInYear());
+        for (int v : this->values) {
+            if (v > 0) {
+                if (v <= daysInYear) {
+                    this->resolvedOffsets.push_back(static_cast<unsigned>(v - 1));
+                } else if (this->mode == InvalidDateMode::BACKWARD) {
+                    this->resolvedOffsets.push_back(static_cast<unsigned>(daysInYear - 1));
+                }
+            } else if (v < 0) {
+                // -1 => last day of year => offset (daysInYear - 1) from Jan 1
+                int offset = daysInYear + v;
+                if (offset >= 0) {
+                    this->resolvedOffsets.push_back(static_cast<unsigned>(offset));
+                } else if (this->mode == InvalidDateMode::BACKWARD) {
+                    this->resolvedOffsets.push_back(0u);
                 }
             }
         }
-        // BACKWARD mode: value() will clamp to valid range, no skipping needed
+
+        if (this->resolvedOffsets.empty()) {
+            return false;
+        }
+        std::sort(this->resolvedOffsets.begin(), this->resolvedOffsets.end());
+        this->resolvedOffsets.erase(
+            std::unique(this->resolvedOffsets.begin(), this->resolvedOffsets.end()),
+            this->resolvedOffsets.end());
         return true;
     }
 
     DateStamp ByYearDayCounter::value() const {
         DateStamp now = this->base;
-        int daysInYear = (int)now.daysInYear();
-        if (*this->it > 0) {
-            int dayOffset = *this->it - 1;
-            if (getInvalidDateMode() == InvalidDateMode::BACKWARD && *this->it > daysInYear) {
-                // Clamp to last day of year (e.g., day 366->365 in non-leap year)
-                dayOffset = daysInYear - 1;
-            }
-            now.incDay(dayOffset);
-        }
-        else {
-            int dayOffset = daysInYear + *this->it + 1;
-            if (getInvalidDateMode() == InvalidDateMode::BACKWARD && dayOffset < 0) {
-                dayOffset = 0;  // Clamp to first day
-            }
-            now.incDay(dayOffset);
+        if (this->resolvedIdx < this->resolvedOffsets.size()) {
+            now.incDay(this->resolvedOffsets[this->resolvedIdx]);
         }
         return now;
     }
 
     bool ByYearDayCounter::next() {
-        bool ret = CounterT::next();
-        if (ret && getInvalidDateMode() == InvalidDateMode::SKIP) {
-            // RFC 5545 SKIP: Skip day values that don't exist in the current year
-            int daysInYear = (int)this->base.daysInYear();
-            while (*this->it > daysInYear || (*this->it < 0 && (-*this->it) > daysInYear)) {
-                ret = CounterT::next();
-                if (!ret) {
-                    return false;
-                }
-            }
+        ++this->resolvedIdx;
+        if (this->resolvedIdx >= this->resolvedOffsets.size()) {
+            this->resolvedIdx = 0;
+            return false;
         }
-        // BACKWARD mode: value() will clamp, no skipping needed
-        return ret;
+        return true;
     }
 
     bool ByYearDayCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
@@ -305,12 +295,15 @@ namespace uICAL {
 
     const string ByYearDayCounter::name() const { return "ByYearDay"; }
 
+    // -------------------------------------------------------------------------
+    // IncCounter subclasses (with O(1) advanceTo)
+    // -------------------------------------------------------------------------
     void IncCounter::str(ostream& out) const {
         out << "<" << this->name() << " " << this->interval << ">";
     }
 
     Counter_ptr SecondInc::init(unsigned interval) {
-        return Counter_ptr((Counter*)new SecondInc(interval));
+        return std::make_shared<SecondInc>(interval);
     }
 
     bool SecondInc::reset(const DateStamp& base) {
@@ -323,16 +316,32 @@ namespace uICAL {
         return minute == this->base.minute;
     }
 
+    void SecondInc::advanceTo(const DateStamp& target) {
+        if (target <= this->base) return;
+        seconds_t sBase = to_seconds(days_from_civil(this->base.year, this->base.month, this->base.day),
+                                     this->base.hour, this->base.minute, this->base.second);
+        seconds_t sTarget = to_seconds(days_from_civil(target.year, target.month, target.day),
+                                       target.hour, target.minute, target.second);
+        int64_t steps = (sTarget - sBase) / static_cast<int64_t>(this->interval);
+        if (steps > 0) {
+            seconds_t newSec = sBase + steps * static_cast<int64_t>(this->interval);
+            auto dhms = to_dhms(newSec);
+            auto ymd = civil_from_days(std::get<0>(dhms));
+            this->base = DateStamp(std::get<0>(ymd), std::get<1>(ymd), std::get<2>(ymd),
+                                   std::get<1>(dhms), std::get<2>(dhms), std::get<3>(dhms));
+        }
+    }
+
     const string SecondInc::name() const { return "SecondInc"; }
 
     Counter_ptr MinuteInc::init(unsigned interval) {
-        return Counter_ptr((Counter*)new MinuteInc(interval));
+        return std::make_shared<MinuteInc>(interval);
     }
 
     bool MinuteInc::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.second = 0;
-        return IncCounter::reset(_base);
+        DateStamp b = base;
+        b.second = 0;
+        return IncCounter::reset(b);
     }
 
     bool MinuteInc::next() {
@@ -341,17 +350,34 @@ namespace uICAL {
         return hour == this->base.hour;
     }
 
+    void MinuteInc::advanceTo(const DateStamp& target) {
+        if (target <= this->base) return;
+        seconds_t sBase = to_seconds(days_from_civil(this->base.year, this->base.month, this->base.day),
+                                     this->base.hour, this->base.minute, this->base.second);
+        seconds_t sTarget = to_seconds(days_from_civil(target.year, target.month, target.day),
+                                       target.hour, target.minute, target.second);
+        int64_t stepSec = static_cast<int64_t>(this->interval) * 60LL;
+        int64_t steps = (sTarget - sBase) / stepSec;
+        if (steps > 0) {
+            seconds_t newSec = sBase + steps * stepSec;
+            auto dhms = to_dhms(newSec);
+            auto ymd = civil_from_days(std::get<0>(dhms));
+            this->base = DateStamp(std::get<0>(ymd), std::get<1>(ymd), std::get<2>(ymd),
+                                   std::get<1>(dhms), std::get<2>(dhms), std::get<3>(dhms));
+        }
+    }
+
     const string MinuteInc::name() const { return "MinuteInc"; }
 
     Counter_ptr HourInc::init(unsigned interval) {
-        return Counter_ptr((Counter*)new HourInc(interval));
+        return std::make_shared<HourInc>(interval);
     }
 
     bool HourInc::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.second = 0;
-        _base.minute = 0;
-        return IncCounter::reset(_base);
+        DateStamp b = base;
+        b.second = 0;
+        b.minute = 0;
+        return IncCounter::reset(b);
     }
 
     bool HourInc::next() {
@@ -360,10 +386,27 @@ namespace uICAL {
         return day == this->base.day;
     }
 
+    void HourInc::advanceTo(const DateStamp& target) {
+        if (target <= this->base) return;
+        seconds_t sBase = to_seconds(days_from_civil(this->base.year, this->base.month, this->base.day),
+                                     this->base.hour, this->base.minute, this->base.second);
+        seconds_t sTarget = to_seconds(days_from_civil(target.year, target.month, target.day),
+                                       target.hour, target.minute, target.second);
+        int64_t stepSec = static_cast<int64_t>(this->interval) * 3600LL;
+        int64_t steps = (sTarget - sBase) / stepSec;
+        if (steps > 0) {
+            seconds_t newSec = sBase + steps * stepSec;
+            auto dhms = to_dhms(newSec);
+            auto ymd = civil_from_days(std::get<0>(dhms));
+            this->base = DateStamp(std::get<0>(ymd), std::get<1>(ymd), std::get<2>(ymd),
+                                   std::get<1>(dhms), std::get<2>(dhms), std::get<3>(dhms));
+        }
+    }
+
     const string HourInc::name() const { return "HourInc"; }
 
     Counter_ptr DayInc::init(unsigned interval) {
-        return Counter_ptr((Counter*)new DayInc(interval));
+        return std::make_shared<DayInc>(interval);
     }
 
     bool DayInc::next() {
@@ -372,55 +415,92 @@ namespace uICAL {
         return month == this->base.month;
     }
 
+    void DayInc::advanceTo(const DateStamp& target) {
+        if (target <= this->base) return;
+        int64_t dBase = days_from_civil(this->base.year, this->base.month, this->base.day);
+        int64_t dTarget = days_from_civil(target.year, target.month, target.day);
+        if (dTarget > dBase) {
+            int64_t steps = (dTarget - dBase) / static_cast<int64_t>(this->interval);
+            if (steps > 0) {
+                this->base.incDay(static_cast<unsigned>(steps * static_cast<int64_t>(this->interval)));
+            }
+        }
+    }
+
     const string DayInc::name() const { return "DayInc"; }
 
     Counter_ptr WeekInc::init(unsigned interval, DateTime::Day wkst) {
-        return Counter_ptr((Counter*)new WeekInc(interval, wkst));
+        return std::make_shared<WeekInc>(interval, wkst);
     }
 
     bool WeekInc::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        unsigned weekNo = _base.weekNo();
-        _base.setWeekNo(weekNo);
-        return IncCounter::reset(_base);
+        DateStamp b = base;
+        // Align to start of week according to wkst
+        b.decDay(DateTime::daysUntil(this->wkst, b.dayOfWeek()));
+        return IncCounter::reset(b);
     }
 
     bool WeekInc::next() {
-        unsigned year = this->base.year;
-        this->base.incWeek(this->interval, this->wkst);
+        int year = this->base.year;
+        this->base.incDay(7u * this->interval);
         return year == this->base.year;
+    }
+
+    void WeekInc::advanceTo(const DateStamp& target) {
+        if (target <= this->base) return;
+        int64_t dBase = days_from_civil(this->base.year, this->base.month, this->base.day);
+        int64_t dTarget = days_from_civil(target.year, target.month, target.day);
+        int64_t stepDays = 7LL * static_cast<int64_t>(this->interval);
+        if (dTarget > dBase) {
+            int64_t steps = (dTarget - dBase) / stepDays;
+            if (steps > 0) {
+                this->base.incDay(static_cast<unsigned>(steps * stepDays));
+            }
+        }
     }
 
     const string WeekInc::name() const { return "WeekInc"; }
 
     Counter_ptr MonthInc::init(unsigned interval) {
-        return Counter_ptr((Counter*)new MonthInc(interval));
+        return std::make_shared<MonthInc>(interval);
     }
 
     bool MonthInc::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.day = 1;
-        return IncCounter::reset(_base);
+        DateStamp b = base;
+        b.day = 1;
+        return IncCounter::reset(b);
     }
 
     bool MonthInc::next() {
-        unsigned year = this->base.year;
+        int year = this->base.year;
         this->base.day = 1;
         this->base.incMonth(this->interval);
         return year == this->base.year;
     }
 
+    void MonthInc::advanceTo(const DateStamp& target) {
+        if (target <= this->base) return;
+        int64_t mBase = static_cast<int64_t>(this->base.year) * 12LL + static_cast<int64_t>(this->base.month - 1u);
+        int64_t mTarget = static_cast<int64_t>(target.year) * 12LL + static_cast<int64_t>(target.month - 1u);
+        if (mTarget > mBase) {
+            int64_t steps = (mTarget - mBase) / static_cast<int64_t>(this->interval);
+            if (steps > 0) {
+                this->base.incMonth(static_cast<unsigned>(steps * static_cast<int64_t>(this->interval)));
+            }
+        }
+    }
+
     const string MonthInc::name() const { return "MonthInc"; }
 
     Counter_ptr YearInc::init(unsigned interval) {
-        return Counter_ptr((Counter*)new YearInc(interval));
+        return std::make_shared<YearInc>(interval);
     }
 
     bool YearInc::reset(const DateStamp& base) {
-        DateStamp _base = base;
-        _base.day = 1;
-        _base.month = 1;
-        return IncCounter::reset(_base);
+        DateStamp b = base;
+        b.day = 1;
+        b.month = 1;
+        return IncCounter::reset(b);
     }
 
     bool YearInc::next() {
@@ -428,6 +508,16 @@ namespace uICAL {
         this->base.month = 1;
         this->base.incYear(this->interval);
         return true;
+    }
+
+    void YearInc::advanceTo(const DateStamp& target) {
+        if (target.year > this->base.year) {
+            unsigned diff = static_cast<unsigned>(target.year - this->base.year);
+            unsigned steps = diff / this->interval;
+            if (steps > 0) {
+                this->base.incYear(steps * this->interval);
+            }
+        }
     }
 
     const string YearInc::name() const { return "YearInc"; }

@@ -1,6 +1,8 @@
 /*############################################################################
 # Copyright (c) 2025 Source Simian  :  https://github.com/sourcesimian/uICAL #
 ############################################################################*/
+#include <new>
+
 #include "uICAL/cppstl.h"
 #include "uICAL/types.h"
 #include "uICAL/error.h"
@@ -18,11 +20,10 @@
 #include "tzmap.h"
 
 namespace uical_python {
-
     static void
     DateTime_dealloc(DateTimeObject *self)
     {
-        self->dt = nullptr;
+        self->dt.~shared_ptr();
         Py_TYPE(self)->tp_free((PyObject *) self);
     }
 
@@ -32,10 +33,9 @@ namespace uical_python {
         std::ignore = args;
         std::ignore = kwds;
 
-        DateTimeObject *self;
-        self = (DateTimeObject *) type->tp_alloc(type, 0);
+        DateTimeObject *self = (DateTimeObject *) type->tp_alloc(type, 0);
         if (self != NULL) {
-            self->dt = nullptr;
+            new (&self->dt) uICAL::DateTime_ptr();
         }
         return (PyObject *) self;
     }
@@ -58,32 +58,26 @@ namespace uical_python {
                 return -1;
             }
 
-            // optional tzmap support
             if (tzid_cstr) {
                 if (!tzmap_obj || !PyObject_TypeCheck(tzmap_obj, &TZMapType)) {
                     PyErr_SetString(PyExc_TypeError, "tzid requires tzmap=uical.TZMap");
                     return -1;
                 }
                 TZMapObject* tzm = reinterpret_cast<TZMapObject*>(tzmap_obj);
-                std::string combined(dt_str);
-                combined += tzid_cstr;
-                self->dt = uICAL::new_ptr<uICAL::DateTime>(combined, tzm->tzmap);
-            }
-            else if (tzmap_obj && PyObject_TypeCheck(tzmap_obj, &TZMapType)) {
+                self->dt = uICAL::new_ptr<uICAL::DateTime>(
+                    std::string(dt_str), std::string(tzid_cstr), tzm->tzmap);
+            } else if (tzmap_obj && PyObject_TypeCheck(tzmap_obj, &TZMapType)) {
                 TZMapObject* tzm = reinterpret_cast<TZMapObject*>(tzmap_obj);
                 self->dt = uICAL::new_ptr<uICAL::DateTime>(std::string(dt_str), tzm->tzmap);
-            }
-            else if (tzmap_obj && tzmap_obj != Py_None) {
+            } else if (tzmap_obj && tzmap_obj != Py_None) {
                 PyErr_SetString(PyExc_TypeError, "tzmap must be a uical.TZMap or None");
                 return -1;
-            }
-            else {
+            } else {
                 self->dt = uICAL::new_ptr<uICAL::DateTime>(std::string(dt_str));
             }
-
             return 0;
         }
-        catch (uICAL::Error& ex) {
+        catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return -1;
         }
@@ -93,10 +87,11 @@ namespace uical_python {
     DateTime_str(PyObject *s) {
         DateTimeObject* self = (DateTimeObject*)s;
         try {
+            if (!self->dt) return PyUnicode_FromString("<uninitialized DateTime>");
             return PyUnicode_FromString(self->dt->as_str().c_str());
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
-            return 0;
+            return NULL;
         }
     }
 
@@ -104,17 +99,23 @@ namespace uical_python {
     DateTime_as_tuple(DateTimeObject *self, PyObject *Py_UNUSED(ignored))
     {
         try {
+            if (!self->dt) {
+                PyErr_SetString(UicalError, "DateTime not initialized");
+                return NULL;
+            }
             uICAL::DateStamp ds = self->dt->datestamp();
             PyObject* ret = PyTuple_New(7);
+            if (!ret) return NULL;
             PyTuple_SetItem(ret, 0, PyLong_FromLong(ds.year));
             PyTuple_SetItem(ret, 1, PyLong_FromLong(ds.month));
             PyTuple_SetItem(ret, 2, PyLong_FromLong(ds.day));
             PyTuple_SetItem(ret, 3, PyLong_FromLong(ds.hour));
             PyTuple_SetItem(ret, 4, PyLong_FromLong(ds.minute));
             PyTuple_SetItem(ret, 5, PyLong_FromLong(ds.second));
-            PyTuple_SetItem(ret, 6, PyUnicode_FromString(self->dt->tz->as_str().c_str()));
+            uICAL::string tzName = self->dt->tz ? self->dt->tz->nameAtUTC(self->dt->epochSeconds()) : uICAL::string();
+            PyTuple_SetItem(ret, 6, PyUnicode_FromString(tzName.c_str()));
             return ret;
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return NULL;
         }
@@ -160,7 +161,6 @@ namespace uical_python {
             Py_DECREF(&DateTimeType);
             return false;
         }
-
         return true;
     }
 }

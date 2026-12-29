@@ -9,9 +9,7 @@
 TEST_CASE("THROW::vline", "[uICAL][THROW]") {
     REQUIRE_THROWS_WITH(uICAL::VLine(""), "ParseError: VLINE is empty");
     REQUIRE_THROWS_WITH(uICAL::VLine("DTSTART"), "ParseError: VLINE does not have a ':' \"DTSTART\"");
-
-    // REQUIRE_THROWS_WITH(uICAL::VLine("FOO:FISH=fish;CHIPS=chips;SPAM"), "ParesError: Bad param: \"SPAM\"");
-
+    REQUIRE_THROWS_AS(uICAL::VLine("FOO;SPAM:bar"), uICAL::ParseError);
 }
 
 TEST_CASE("THROW::vobject", "[uICAL][THROW]") {

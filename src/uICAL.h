@@ -14,6 +14,7 @@
 #include "uICAL/calendar.h"
 #include "uICAL/calendariter.h"
 #include "uICAL/calendarentry.h"
+#include "uICAL/dateperiod.h"
 #include "uICAL/datetime.h"
 #include "uICAL/datestamp.h"
 #include "uICAL/rrule.h"
@@ -23,5 +24,7 @@
 #include "uICAL/vevent.h"
 #include "uICAL/vline.h"
 #include "uICAL/vlinestream.h"
+#include "uICAL/vobject.h"
+#include "uICAL/vobjectstream.h"
 
 #endif

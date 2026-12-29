@@ -8,42 +8,41 @@
 #include "uICAL/byandcounter.h"
 
 namespace uICAL {
-    Counter_ptr ByAndCounter::init(std::vector<Counter_ptr> counters) {
-        if (counters.size() < 2) {
+    Counter_ptr ByAndCounter::init(const std::vector<Counter_ptr>& counters) {
+        if (counters.empty()) {
+            return nullptr;
+        }
+        if (counters.size() == 1) {
             return counters.front();
         }
-        return Counter_ptr((Counter*)new ByAndCounter(counters));
+        return std::make_shared<ByAndCounter>(counters);
     }
 
-    ByAndCounter::ByAndCounter(std::vector<Counter_ptr> counters)
+    ByAndCounter::ByAndCounter(const std::vector<Counter_ptr>& counters)
     : counters(counters)
-    {
-        if (this->counters.size() < 2) {
-            throw ImplementationError("ByAndCounter only for more than 2 ByCounters, use newAnd()");
-        }
-    }
+    , current(nullptr)
+    {}
 
     void ByAndCounter::wrap() {
         this->current = nullptr;
     }
 
     bool ByAndCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
-        for(auto counter : this->counters) {
-            if  (!counter->syncLock(from, now))
-                return false;
+        for (const auto& counter : this->counters) {
+            if (!counter->syncLock(from, now)) return false;
         }
         return true;
     }
 
     bool ByAndCounter::reset(const DateStamp& base) {
-        for(auto counter : this->counters) {
-            counter->reset(base);
-        }
         this->current = nullptr;
-        if(!this->findNextCommon()) {
-            return false;
+        if (this->counters.empty()) return false;
+        for (const auto& counter : this->counters) {
+            if (!counter->reset(base)) {
+                return false;
+            }
         }
-        return true;
+        return this->findNextCommon();
     }
 
     bool ByAndCounter::next() {
@@ -51,6 +50,7 @@ namespace uICAL {
     }
 
     bool ByAndCounter::findNextCommon() {
+        if (this->counters.empty()) return false;
         if (this->current != nullptr) {
             if (!this->current->next()) {
                 this->wrap();
@@ -58,36 +58,43 @@ namespace uICAL {
             }
         }
         for (;;) {
-            Counter_ptr min = *std::min_element(this->counters.begin(), this->counters.end());
+            auto minIt = std::min_element(this->counters.begin(), this->counters.end(), CounterPtrLess{});
+            const Counter_ptr& minCounter = *minIt;
+            DateStamp minVal = minCounter->value();
             bool notEqual = false;
-            for (auto counter : this->counters) {
-                if (min->value() != counter->value()) {
+            for (const auto& counter : this->counters) {
+                if (minVal != counter->value()) {
                     notEqual = true;
                     break;
                 }
             }
             if (notEqual) {
-                if(!min->next()) {
+                if (!minCounter->next()) {
                     this->wrap();
                     return false;
                 }
                 continue;
             }
-            this->current = min;
+            this->current = minCounter;
             return true;
         }
     }
 
     DateStamp ByAndCounter::value() const {
+        if (!this->current) {
+            return DateStamp();
+        }
         return this->current->value();
     }
 
     void ByAndCounter::str(ostream& out) const {
         Joiner values('&');
-        for (auto counter : this->counters) {
+        for (const auto& counter : this->counters) {
             counter->str(values.out());
             values.next();
         }
-        out << "("; values.str(out); out << ")";
+        out << "(";
+        values.str(out);
+        out << ")";
     }
 }

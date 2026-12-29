@@ -38,32 +38,32 @@ PyInit_uICAL(void)
         return NULL;
 
     if (!uical_python::PyInit_Error(m)) {
-        //PY_DECREF(m);  TODO error: use of undeclared identifier 'PY_DECREF'
+        Py_DECREF(m);
         return NULL;
     }
 
     if (!uical_python::PyInit_Calendar(m)) {
-        //PY_DECREF(m);  TODO error: use of undeclared identifier 'PY_DECREF'
+        Py_DECREF(m);
         return NULL;
     }
 
     if (!uical_python::PyInit_TZMap(m)) {
-        //PY_DECREF(m);
+        Py_DECREF(m);
         return NULL;
     }
 
     if (!uical_python::PyInit_DateTime(m)) {
-        //PY_DECREF(m);
+        Py_DECREF(m);
         return NULL;
     }
 
     if (!uical_python::PyInit_VLine(m)) {
-        //PY_DECREF(m);  TODO error: use of undeclared identifier 'PY_DECREF'
+        Py_DECREF(m);
         return NULL;
     }
 
     if (!uical_python::PyInit_RRule(m)) {
-        //PY_DECREF(m);  TODO error: use of undeclared identifier 'PY_DECREF'
+        Py_DECREF(m);
         return NULL;
     }
 

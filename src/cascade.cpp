@@ -10,15 +10,17 @@
 #include "uICAL/cascade.h"
 
 namespace uICAL {
-    // Cascade::Cascade() {}
-
     void Cascade::add(Counter_ptr counter) {
-        this->counters.push_back(counter);
+        if (counter) {
+            this->counters.push_back(std::move(counter));
+        }
     }
 
-    void Cascade::add(std::vector<Counter_ptr> counters) {
-        for (Counter_ptr counter : counters) {
-            this->counters.push_back(counter);
+    void Cascade::add(const std::vector<Counter_ptr>& list) {
+        for (const Counter_ptr& counter : list) {
+            if (counter) {
+                this->counters.push_back(counter);
+            }
         }
     }
 
@@ -27,51 +29,64 @@ namespace uICAL {
     }
 
     bool Cascade::reset(const DateStamp& base) {
-        std::ignore = base;  // TODO
-        return false;
+        return this->initCounters(base, base);
     }
 
     DateStamp Cascade::value() const {
+        if (this->counters.empty()) {
+            return DateStamp();
+        }
         return this->counters.front()->value();
     }
 
     bool Cascade::syncLock(const DateStamp& from, const DateStamp& now) const {
-        std::ignore = from;  // TODO
-        std::ignore = now;  // TODO
+        (void)from;
+        (void)now;
         return true;
-    };
+    }
 
     const string Cascade::name() const {
         Joiner names(',');
-        for (auto counter : this->counters) {
+        for (const auto& counter : this->counters) {
             counter->str(names.out());
             names.next();
         }
         ostream out;
-        names.write(out);
+        names.str(out);
         return out.str();
     }
 
-    void Cascade::wrap() {
-    }
-
-    bool Cascade::initCounters(const DateStamp& base, const DateStamp& begin) {
-        counters_t::iterator it = this->counters.end();
-        -- it;
-        if(!(*it)->reset(base)) {
+    bool Cascade::initCounters(const DateStamp& base, const DateStamp& begin,
+                               const DateStamp& fastForwardTarget) {
+        if (this->counters.empty()) {
             return false;
         }
 
-        // Flag to track if any counter exhausted its span while seeking past begin.
-        // This happens when DTSTART doesn't fall on a valid recurrence day (e.g.,
-        // DTSTART is Friday but BYDAY=TU,TH).
-        bool spanExhausted = false;
+        auto top = this->counters.end() - 1;
+        if (!(*top)->reset(base)) {
+            return false;
+        }
 
-        bool result = this->resetCascade(it, [&](counters_t::iterator it) {
+        // O(1) fast-forward of top-level counter when COUNT is not set and target > base
+        if (fastForwardTarget.valid() && fastForwardTarget > base) {
+            (*top)->advanceTo(fastForwardTarget);
+            if (!this->resetCascade(top, nullptr)) {
+                return false;
+            }
+            // Ensure value >= base (fastForwardTarget >= base, but intra-period BY* might sit before base)
+            const int maxFixup = 1000;
+            for (int i = 0; i < maxFixup && this->value() < base; ++i) {
+                if (!this->next()) return false;
+            }
+            return this->value() >= base;
+        }
+
+        bool spanExhausted = false;
+        bool result = this->resetCascade(top, [&](counters_t::iterator it) {
             while (!(*it)->syncLock(begin, (*it)->value())) {
                 if (!(*it)->next()) {
                     spanExhausted = true;
-                    return;  // Don't throw; let cascade handle advancement
+                    return;
                 }
             }
         });
@@ -80,70 +95,83 @@ namespace uICAL {
             return false;
         }
 
-        // If a counter exhausted its span, advance the cascade to find the first
-        // valid occurrence >= begin. This handles cases like WEEKLY with BYDAY=TU,TH
-        // where DTSTART falls on Friday - we need to advance to the next week.
-        if (spanExhausted) {
-            const int maxIterations = 1000;  // Safety limit
+        if (spanExhausted || this->value() < begin) {
+            const int maxIterations = 1000;
             for (int i = 0; i < maxIterations; ++i) {
-                if (!this->next()) {
-                    return false;
-                }
                 if (begin <= this->value()) {
                     return true;
                 }
+                if (!this->next()) {
+                    return false;
+                }
             }
-            return false;
+            return begin <= this->value();
         }
 
         return true;
     }
 
     bool Cascade::resetCascade(counters_t::iterator it, sync_f sync) {
+        if (this->counters.empty()) {
+            return false;
+        }
+
+        // Safety limit prevents infinite loops on impossible rules (e.g. Feb 31 in SKIP mode)
+        constexpr int kMaxResetRetries = 1000;
+        int retries = 0;
+
         DateStamp base = (*it)->value();
-        for (;;) {
-            if (it == this->counters.begin())
-                break;
-            -- it;
+        while (it != this->counters.begin()) {
+            --it;
             if (!(*it)->reset(base)) {
-                ++ it;
-                if(!(*it)->next()) {
-                    ++ it;
-                    if (it != this->counters.end()) {
-                        throw ImplementationError("No next available from upper level counter");
-                    }
-                    -- it;
+                if (++retries > kMaxResetRetries) {
+                    return false;
                 }
+                // Climb up the cascade until an ancestor counter can advance
+                bool advanced = false;
+                while (++it != this->counters.end()) {
+                    if ((*it)->next()) {
+                        advanced = true;
+                        break;
+                    }
+                }
+                if (!advanced) {
+                    return false;
+                }
+                base = (*it)->value();
+                // Once we advance past the initial period, syncLock is no longer needed
+                sync = nullptr;
+                continue;
             }
 
             if (sync != nullptr) {
                 sync(it);
             }
 
-            if (it == this->counters.begin())
-                break;
             base = (*it)->value();
-            // if (this->expired(base)) {
-            //     return false;
-            // }
         }
         return true;
     }
 
     bool Cascade::next() {
-        counters_t::iterator it = this->counters.begin();
+        if (this->counters.empty()) {
+            return false;
+        }
 
-        if(!(*it)->next()) {
+        auto it = this->counters.begin();
+        if (!(*it)->next()) {
             for (;;) {
-                ++ it;
+                ++it;
                 if (it == this->counters.end()) {
-                    -- it;
-                    if (it == this->counters.begin())
+                    --it;
+                    if (it == this->counters.begin()) {
                         return true;
+                    }
                     break;
                 }
-                if ((*it)->next())
+                if ((*it)->next()) {
                     break;
+                }
             }
             if (!this->resetCascade(it, nullptr)) {
                 return false;
@@ -153,11 +181,11 @@ namespace uICAL {
     }
 
     void Cascade::str(ostream& out) const {
-        Joiner counters('+');
-        for (auto counter : this->counters) {
-            counter->str(counters.out());
-            counters.next();
+        Joiner names('+');
+        for (const auto& counter : this->counters) {
+            counter->str(names.out());
+            names.next();
         }
-        counters.str(out);
+        names.str(out);
     }
 }
