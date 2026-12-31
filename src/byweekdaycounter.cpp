@@ -4,6 +4,7 @@
 #include "uICAL/cppstl.h"
 #include "uICAL/types.h"
 #include "uICAL/error.h"
+#include "uICAL/logging.h"
 #include "uICAL/util.h"
 #include "uICAL/rrule.h"
 #include "uICAL/byweekdaycounter.h"
@@ -111,11 +112,8 @@ namespace uICAL {
 
     DateStamp ByWeekDayCounter::value() const {
         if (this->resolvedIdx >= this->resolvedOffsets.size()) {
-            #if UICAL_EXCEPTIONS_ENABLED
-                throw RecurrenceError("No value available");
-            #else
-                return DateStamp();
-            #endif
+            log_error("%s", "ByWeekDayCounter::value() called with no value available");
+            return DateStamp();
         }
         DateStamp ds = this->base;
         ds.incDay(this->resolvedOffsets[this->resolvedIdx]);

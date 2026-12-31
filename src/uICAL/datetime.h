@@ -15,12 +15,12 @@ namespace uICAL {
     class DateTime : public Base {
         public:
             DateTime();
-            explicit DateTime(const string& datetime);
+            DateTime(const string& datetime);
             DateTime(const string& datetime, const TZMap_ptr& tzmap);
             DateTime(const string& datetime, const string& tzid, const TZMap_ptr& tzmap);
             DateTime(const DateStamp& datestamp, const TZ_ptr& tz);
             DateTime(const DateStamp& datestamp, const TZ_ptr& tz, bool dateOnly);
-            explicit DateTime(seconds_t epochSeconds);
+            DateTime(seconds_t epochSeconds);
             DateTime(seconds_t epochSeconds, const TZ_ptr& tz);
             DateTime(seconds_t epochSeconds, const TZ_ptr& tz, bool dateOnly);
             DateTime(const DateTime&) = default;

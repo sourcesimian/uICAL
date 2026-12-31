@@ -187,7 +187,7 @@ namespace uICAL {
             return Status::OK();
         }
 
-        outEvents.reserve(maxEvents);
+        outEvents.reserve(maxEvents < 64 ? maxEvents : 64);
         TZMap_ptr tzmap = (outTzMap && *outTzMap) ? *outTzMap : new_ptr<TZMap>();
 
         // Track RECURRENCE-ID overrides whose original instance falls near the query window

@@ -157,14 +157,13 @@ namespace uICAL {
         }
     }
 
-    void TZMap::add(const string& id, const string& name, const string& tz) {
+    bool TZMap::add(const string& id, const string& name, const string& tz, Status* outStatus) {
         int off = 0;
         if (!TZ::parseOffset(tz, off)) {
-            #if UICAL_EXCEPTIONS_ENABLED
-                throw ValueError(string("Bad timezone: \"") + tz + "\"");
-            #else
-                return;
-            #endif
+            if (outStatus) {
+                *outStatus = Status::error(ErrorCode::VALUE_ERROR, string("Bad timezone: \"") + tz + "\"");
+            }
+            return false;
         }
         Entry entry;
         entry.id = id;
@@ -173,6 +172,19 @@ namespace uICAL {
         entry.standard.offsetTo = off;
         entry.standard.name = name.empty() ? tz : name;
         this->entries[id] = entry;
+        if (outStatus) {
+            *outStatus = Status::OK();
+        }
+        return true;
+    }
+
+    void TZMap::add(const string& id, const string& name, const string& tz) {
+        Status st;
+        if (!this->add(id, name, tz, &st)) {
+            #if UICAL_EXCEPTIONS_ENABLED
+                throw ValueError(st.message);
+            #endif
+        }
     }
 
     bool TZMap::hasId(const string& tzId) const {

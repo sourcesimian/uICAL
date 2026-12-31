@@ -11,7 +11,7 @@ namespace uICAL {
     class DatePeriod : public Base {
         public:
             DatePeriod();
-            explicit DatePeriod(seconds_t span);
+            DatePeriod(seconds_t span);
 
             // Parse RFC 5545 DURATION value: [+|-]P(nW | [nD][T[nH][nM][nS]])
             static bool parse(const string& dur, DatePeriod& out);

@@ -79,8 +79,42 @@ namespace uICAL {
     }
 
     // -------------------------------------------------------------------------
-    // istream default readuntil
+    // istream default readLine & readuntil (backwards-compatible with custom streams)
     // -------------------------------------------------------------------------
+    bool istream::readLine(char* out, size_t cap, size_t* outLen, bool* truncated) {
+        if (!out || cap < 2) {
+            if (outLen) *outLen = 0;
+            if (truncated) *truncated = false;
+            return false;
+        }
+        if (truncated) *truncated = false;
+        size_t w = 0;
+        bool sawAny = false;
+        while (true) {
+            int ch = this->get();
+            if (ch < 0) {
+                break;
+            }
+            sawAny = true;
+            if (ch == '\r') {
+                continue;
+            }
+            if (ch == '\n') {
+                out[w] = '\0';
+                if (outLen) *outLen = w;
+                return true;
+            }
+            if (w + 1 < cap) {
+                out[w++] = static_cast<char>(ch);
+            } else if (truncated) {
+                *truncated = true;
+            }
+        }
+        out[w] = '\0';
+        if (outLen) *outLen = w;
+        return sawAny;
+    }
+
     bool istream::readuntil(string& st, char delim, size_t maxLen) {
         st.clear();
         bool sawAny = false;

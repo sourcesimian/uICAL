@@ -83,11 +83,13 @@ namespace uICAL {
                 static string fmt(const char* fmtStr, Args... args) {
                     char buf[64];
                     int n = snprintf(buf, sizeof(buf), fmtStr, args...);
-                    if (n < 0 || static_cast<std::size_t>(n) >= sizeof(buf)) {
-                        throw_implementationError("string::format buffer overflow");
+                    if (n < 0) {
                         return string();
                     }
-                    return string(buf, static_cast<size_t>(n));
+                    size_t len = (static_cast<std::size_t>(n) >= sizeof(buf))
+                        ? (sizeof(buf) - 1)
+                        : static_cast<size_t>(n);
+                    return string(buf, len);
                 }
 
                 int as_int() const;
@@ -100,9 +102,6 @@ namespace uICAL {
                 string unescape_ical() const;
                 bool readfrom(istream& istm, char delim, size_t maxLen = 0);
                 void tokenize(char delim, std::function<void (const string&)> cb) const;
-
-            protected:
-                static void throw_implementationError(const char* msg);
         };
 
     #else
@@ -142,11 +141,13 @@ namespace uICAL {
                 static string fmt(const char* fmtStr, Args... args) {
                     char buf[64];
                     int n = snprintf(buf, sizeof(buf), fmtStr, args...);
-                    if (n < 0 || static_cast<std::size_t>(n) >= sizeof(buf)) {
-                        throw_implementationError("string::format buffer overflow");
+                    if (n < 0) {
                         return string();
                     }
-                    return string(buf, static_cast<size_t>(n));
+                    size_t len = (static_cast<std::size_t>(n) >= sizeof(buf))
+                        ? (sizeof(buf) - 1)
+                        : static_cast<size_t>(n);
+                    return string(buf, len);
                 }
 
                 int as_int() const;
@@ -159,9 +160,6 @@ namespace uICAL {
                 string unescape_ical() const;
                 bool readfrom(istream& is, char delim, size_t maxLen = 0);
                 void tokenize(char delim, std::function<void (const string&)> cb) const;
-
-            protected:
-                static void throw_implementationError(const char* msg);
         };
 
     #endif

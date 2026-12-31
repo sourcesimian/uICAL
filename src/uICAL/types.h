@@ -28,6 +28,11 @@ namespace uICAL {
         BACKWARD,
     };
 
+    // Global default for invalid date handling (backwards-compatible with v0.0.5;
+    // can be overridden per-call via ParseOptions::invalidDateMode or RRule).
+    InvalidDateMode getInvalidDateMode();
+    void setInvalidDateMode(InvalidDateMode mode);
+
     enum class ErrorCode {
         OK = 0,
         PARSE_ERROR,
@@ -65,9 +70,27 @@ namespace uICAL {
         bool handleRecurrenceOverrides = true;
         bool unescapeText = true;
         bool requireEndCalendar = false;
-        InvalidDateMode invalidDateMode = InvalidDateMode::SKIP;
+        InvalidDateMode invalidDateMode;
         uint32_t maxRRuleIterations = 10000;
         std::function<void()> yieldCallback;
+
+        ParseOptions() : invalidDateMode(getInvalidDateMode()) {}
+
+        // Strict defaults matching legacy v0.0.5 behavior (do not silently skip malformed events)
+        static ParseOptions legacy() {
+            ParseOptions opts;
+            opts.skipMalformedEvents = false;
+            opts.ignoreUnknownTZID = false;
+            return opts;
+        }
+
+        // Lenient defaults suited for real-world feeds on embedded devices
+        static ParseOptions lenient() {
+            ParseOptions opts;
+            opts.skipMalformedEvents = true;
+            opts.ignoreUnknownTZID = true;
+            return opts;
+        }
     };
 
     template<typename T, typename... Args>

@@ -18,10 +18,13 @@ namespace uICAL {
                                const DateTime& end,
                                const ParseOptions& opts)
     : cal(cal)
+    , streamingMode(false)
+    , streamedIndex(0)
     {
         if (begin.valid() && end.valid() && end < begin) {
             log_error("Begin and end describe a negative range: %s -> %s",
                       begin.as_str().c_str(), end.as_str().c_str());
+            this->error_ = Status::error(ErrorCode::VALUE_ERROR, "Begin and end describe a negative range");
             #if UICAL_EXCEPTIONS_ENABLED
                 throw ValueError("Begin and end describe a negative range");
             #else
@@ -45,7 +48,31 @@ namespace uICAL {
         std::make_heap(this->events.begin(), this->events.end(), VEventIterPtrGreater{});
     }
 
+    CalendarIter::CalendarIter(istream& ical,
+                               const DateTime& begin,
+                               const DateTime& end,
+                               size_t maxEvents,
+                               const ParseOptions& opts,
+                               TZMap_ptr* outTzMap)
+    : cal(nullptr)
+    , streamingMode(true)
+    , streamedIndex(0)
+    {
+        const size_t limit = (maxEvents > 0) ? maxEvents : static_cast<size_t>(-1);
+        this->error_ = Calendar::collectUpcoming(
+            ical, begin, end, limit, this->streamedEntries, opts, outTzMap);
+    }
+
     bool CalendarIter::next() {
+        if (this->streamingMode) {
+            if (this->streamedIndex >= this->streamedEntries.size()) {
+                this->currentEntry = nullptr;
+                return false;
+            }
+            this->currentEntry = new_ptr<CalendarEntry>(this->streamedEntries[this->streamedIndex++]);
+            return true;
+        }
+
         if (this->events.empty()) {
             this->currentEntry = nullptr;
             return false;

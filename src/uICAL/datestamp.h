@@ -12,7 +12,7 @@ namespace uICAL {
     class DateStamp : public Base {
         public:
             DateStamp();
-            explicit DateStamp(const string& datestamp);
+            DateStamp(const string& datestamp);
             DateStamp(int year, unsigned month, unsigned day,
                       unsigned hour, unsigned minute, unsigned second);
 

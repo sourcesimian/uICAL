@@ -23,12 +23,12 @@ namespace uICAL {
 
             RRule(const string& rrule,
                   const DateTime& dtstart,
-                  InvalidDateMode invalidDateMode = InvalidDateMode::SKIP);
+                  InvalidDateMode invalidDateMode = getInvalidDateMode());
 
             static bool parse(const string& rrule,
                               const DateTime& dtstart,
                               RRule_ptr& out,
-                              InvalidDateMode invalidDateMode = InvalidDateMode::SKIP,
+                              InvalidDateMode invalidDateMode = getInvalidDateMode(),
                               string* errorMsg = nullptr);
 
             void exclude(const DateTime& exclude);

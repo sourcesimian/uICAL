@@ -4,6 +4,7 @@
 #include "uICAL/cppstl.h"
 #include "uICAL/types.h"
 #include "uICAL/error.h"
+#include "uICAL/logging.h"
 #include "uICAL/tz.h"
 #include "uICAL/datestamp.h"
 #include "uICAL/epochtime.h"
@@ -116,6 +117,15 @@ namespace uICAL {
         return true;
     }
 
+    bool TZ::parse(const string& tz, TZ& out) {
+        int off = 0;
+        if (!TZ::parseOffset(tz, off)) {
+            return false;
+        }
+        out = TZ(off);
+        return true;
+    }
+
     int TZ::parseOffset(const string& tz) {
         int off = 0;
         if (!TZ::parseOffset(tz, off)) {
@@ -148,11 +158,8 @@ namespace uICAL {
             return this->idmap->getOffset(this->id);
         }
         if (!this->defined) {
-            #if UICAL_EXCEPTIONS_ENABLED
-                throw ImplementationError("Timezone not defined");
-            #else
-                return 0;
-            #endif
+            log_warning("%s", "TZ::offset() called on undefined timezone");
+            return 0;
         }
         return this->offsetMins;
     }
@@ -199,11 +206,8 @@ namespace uICAL {
             return;
         }
         if (!this->defined) {
-            #if UICAL_EXCEPTIONS_ENABLED
-                throw ImplementationError("Timezone not defined");
-            #else
-                return;
-            #endif
+            log_warning("%s", "TZ::str() called on undefined timezone");
+            return;
         }
         if (!this->aware) {
             return;

@@ -23,6 +23,12 @@ namespace uICAL {
 
             bool next();
             DateTime now() const;
+            // Non-throwing alternative to now(): populates `out` and returns true if valid
+            bool current(DateTime& out) const;
+
+            // Non-throwing error inspection
+            const Status& status() const { return this->error_; }
+            bool ok() const { return this->error_.ok(); }
 
             void str(ostream& out) const override;
 
@@ -47,6 +53,7 @@ namespace uICAL {
             std::function<void()> yieldCallback;
 
             DateTime current_now;
+            Status error_;
     };
 }
 #endif

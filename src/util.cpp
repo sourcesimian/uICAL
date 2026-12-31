@@ -6,6 +6,18 @@
 #include "uICAL/util.h"
 
 namespace uICAL {
+    namespace {
+        InvalidDateMode g_invalidDateMode = InvalidDateMode::SKIP;
+    }
+
+    InvalidDateMode getInvalidDateMode() {
+        return g_invalidDateMode;
+    }
+
+    void setInvalidDateMode(InvalidDateMode mode) {
+        g_invalidDateMode = mode;
+    }
+
     Joiner::Joiner(char delim)
     : delim(delim)
     {}

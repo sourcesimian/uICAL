@@ -56,14 +56,14 @@ namespace uICAL {
                 istream& ical,
                 Calendar_ptr& outCal,
                 TZMap_ptr& tzmap,
-                const ParseOptions& opts = ParseOptions(),
+                const ParseOptions& opts = ParseOptions::legacy(),
                 eventP_t addEvent = nullptr);
 
-            // Throwing convenience overloads
-            static Calendar_ptr load(istream& ical, const ParseOptions& opts = ParseOptions());
-            static Calendar_ptr load(istream& ical, eventP_t addEvent, const ParseOptions& opts = ParseOptions());
-            static Calendar_ptr load(istream& ical, TZMap_ptr& tzmap, const ParseOptions& opts = ParseOptions());
-            static Calendar_ptr load(istream& ical, TZMap_ptr& tzmap, eventP_t addEvent, const ParseOptions& opts = ParseOptions());
+            // Backwards-compatible convenience overloads (default to strict ParseOptions::legacy())
+            static Calendar_ptr load(istream& ical, const ParseOptions& opts = ParseOptions::legacy());
+            static Calendar_ptr load(istream& ical, eventP_t addEvent, const ParseOptions& opts = ParseOptions::legacy());
+            static Calendar_ptr load(istream& ical, TZMap_ptr& tzmap, const ParseOptions& opts = ParseOptions::legacy());
+            static Calendar_ptr load(istream& ical, TZMap_ptr& tzmap, eventP_t addEvent, const ParseOptions& opts = ParseOptions::legacy());
 
             void addEvent(const VEvent_ptr& event);
             size_t eventCount() const { return events.size(); }

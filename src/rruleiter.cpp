@@ -29,10 +29,11 @@ namespace uICAL {
     , yieldCallback(std::move(yieldCallback))
     {
         if (begin.valid() && end.valid() && begin > end) {
+            this->error_ = Status::error(ErrorCode::VALUE_ERROR, "Begin and end describe a negative range");
+            this->exhausted = true;
             #if UICAL_EXCEPTIONS_ENABLED
                 throw ValueError("Begin and end describe a negative range");
             #else
-                this->exhausted = true;
                 return;
             #endif
         }
@@ -139,6 +140,15 @@ namespace uICAL {
             }
         }
 
+        return true;
+    }
+
+    bool RRuleIter::current(DateTime& out) const {
+        if (!this->started || this->exhausted || this->count == 0 || !this->current_now.valid()) {
+            out = DateTime();
+            return false;
+        }
+        out = this->current_now;
         return true;
     }
 
@@ -265,11 +275,9 @@ namespace uICAL {
             this->rr->freq == RRule::Freq::MINUTELY ||
             this->rr->freq == RRule::Freq::HOURLY) {
             if (!this->rr->byWeekNo.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYWEEKNO is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYWEEKNO is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
 
             if (!this->rr->bySecond.empty()) this->cascade->add(BySecondCounter::init(this->rr->bySecond));
@@ -299,18 +307,14 @@ namespace uICAL {
 
         if (this->rr->freq == RRule::Freq::DAILY) {
             if (!this->rr->byWeekNo.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYWEEKNO is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYWEEKNO is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
             if (!this->rr->byYearDay.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYYEARDAY is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYYEARDAY is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
 
             if (!this->rr->bySecond.empty()) this->cascade->add(BySecondCounter::init(this->rr->bySecond));
@@ -339,25 +343,19 @@ namespace uICAL {
 
         if (this->rr->freq == RRule::Freq::WEEKLY) {
             if (!this->rr->byWeekNo.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYWEEKNO is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYWEEKNO is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
             if (!this->rr->byYearDay.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYYEARDAY is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYYEARDAY is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
             if (!this->rr->byMonthDay.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYMONTHDAY is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYMONTHDAY is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
 
             if (!this->rr->bySecond.empty()) this->cascade->add(BySecondCounter::init(this->rr->bySecond));
@@ -372,11 +370,11 @@ namespace uICAL {
             if (!this->rr->byMonth.empty()) {
                 std::vector<Counter_ptr> andCounters;
                 if (this->rr->interval > 1) {
-                    #if UICAL_EXCEPTIONS_ENABLED
-                        throw NotImplementedError("RRULE:FREQ=WEEKLY;INTERVAL>1;BYMONTH=... not implemented");
-                    #else
-                        return false;
-                    #endif
+                    this->error_ = Status::error(
+                        ErrorCode::NOT_IMPLEMENTED,
+                        "RRULE:FREQ=WEEKLY;INTERVAL>1;BYMONTH=... not implemented");
+                    log_error("%s", this->error_.message.c_str());
+                    return false;
                 }
                 andCounters.push_back(ByMonthCounter::init(this->rr->byMonth));
                 this->cascade->add(ByAndCounter::init(andCounters));
@@ -389,18 +387,14 @@ namespace uICAL {
 
         if (this->rr->freq == RRule::Freq::MONTHLY) {
             if (!this->rr->byWeekNo.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYWEEKNO is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYWEEKNO is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
             if (!this->rr->byYearDay.empty()) {
-                #if UICAL_EXCEPTIONS_ENABLED
-                    throw ICalError("BYYEARDAY is N/A");
-                #else
-                    return false;
-                #endif
+                this->error_ = Status::error(ErrorCode::ICAL_ERROR, "BYYEARDAY is N/A");
+                log_error("%s", this->error_.message.c_str());
+                return false;
             }
 
             if (!this->rr->bySecond.empty()) this->cascade->add(BySecondCounter::init(this->rr->bySecond));

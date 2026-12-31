@@ -43,6 +43,8 @@ namespace uICAL {
 
             void add(const VObject_ptr& timezone);
             void add(const string& id, const string& name, const string& tz);
+            // Non-throwing overload returning false and populating outStatus on invalid offset
+            bool add(const string& id, const string& name, const string& tz, Status* outStatus);
 
             bool hasId(const string& tzId) const;
             string findId(const string& nameOrId) const;

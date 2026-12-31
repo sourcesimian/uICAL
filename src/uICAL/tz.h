@@ -22,6 +22,9 @@ namespace uICAL {
             explicit TZ(const string& tz);
             TZ(const string& tz, const TZMap_ptr& tzmap);
 
+            // Non-throwing parser for timezone offset strings ("Z", "+HHMM", "-HHMM", etc.)
+            static bool parse(const string& tz, TZ& out);
+
             seconds_t toUTC(seconds_t localTimestamp) const;
             seconds_t fromUTC(seconds_t utcTimestamp) const;
 

@@ -38,14 +38,6 @@ namespace uICAL {
         return istm.readuntil(*this, delim, maxLen);
     }
 
-    void string::throw_implementationError(const char* msg) {
-        #if UICAL_EXCEPTIONS_ENABLED
-            throw ImplementationError(msg);
-        #else
-            (void)msg;
-        #endif
-    }
-
     bool string::parse_int(int& out) const {
         const char* p = this->c_str();
         if (!p || *p == '\0') {
