@@ -4,6 +4,7 @@
 #ifndef uical_bycounter_h
 #define uical_bycounter_h
 
+#include <vector>
 #include "uICAL/types.h"
 #include "uICAL/base.h"
 #include "uICAL/datestamp.h"
@@ -13,17 +14,20 @@ namespace uICAL {
         public:
             using ptr = std::shared_ptr<Counter>;
 
-            Counter() {}
+            Counter() = default;
             virtual ~Counter() = default;
 
             virtual bool reset(const DateStamp& base);
             virtual bool next() { return true; }
             virtual DateStamp value() const { return this->base; }
 
+            // Optional O(1) fast-forward to a period <= target (used for top-level IncCounters)
+            virtual void advanceTo(const DateStamp& target) { (void)target; }
+
             virtual bool syncLock(const DateStamp& from, const DateStamp& now) const = 0;
             virtual const string name() const = 0;
 
-            virtual void str(ostream& out) const;
+            virtual void str(ostream& out) const override;
 
         protected:
             virtual void wrap() = 0;
@@ -31,10 +35,12 @@ namespace uICAL {
             DateStamp base;
     };
 
-    bool operator > (const Counter_ptr& a, const Counter_ptr& b);
-    bool operator < (const Counter_ptr& a, const Counter_ptr& b);
-    bool operator <= (const Counter_ptr& a, const Counter_ptr& b);
-    bool operator == (const Counter_ptr& a, const Counter_ptr& b);
+    // Explicit comparator for Counter_ptr (avoids overloading std::shared_ptr operators)
+    struct CounterPtrLess {
+        bool operator()(const Counter_ptr& a, const Counter_ptr& b) const {
+            return a->value() < b->value();
+        }
+    };
 
     template <typename T>
     class CounterT : public Counter {
@@ -46,8 +52,9 @@ namespace uICAL {
         public:
             virtual ~CounterT() = default;
 
-            virtual bool next() {
-                ++ this->it;
+            virtual bool next() override {
+                if (this->values.empty()) return false;
+                ++this->it;
                 if (this->it == this->values.end()) {
                     this->wrap();
                     return false;
@@ -55,14 +62,14 @@ namespace uICAL {
                 return true;
             }
 
-            virtual void str(ostream& out) const {
+            virtual void str(ostream& out) const override {
                 out << "<" << this->name() << " " << this->values << ">";
             }
 
         protected:
-            CounterT(const values_t values) : values(values) {}
+            explicit CounterT(const values_t& values) : values(values), it(this->values.begin()) {}
 
-            virtual void wrap() {
+            virtual void wrap() override {
                 this->it = this->values.begin();
             }
 
@@ -70,205 +77,208 @@ namespace uICAL {
             it_t it;
     };
 
-    class BySecondCounter : protected CounterT<unsigned> {
+    class BySecondCounter : public CounterT<unsigned> {
         public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
+            static Counter_ptr init(const values_t& values);
+            static Counter_ptr init(value_t value);
 
-            BySecondCounter(const values_t values) : CounterT(values) {}
+            explicit BySecondCounter(const values_t& values) : CounterT(values) {}
 
-            DateStamp value() const;
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
+            DateStamp value() const override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
     };
 
-    class ByMinuteCounter : protected CounterT<unsigned> {
+    class ByMinuteCounter : public CounterT<unsigned> {
         public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
+            static Counter_ptr init(const values_t& values);
+            static Counter_ptr init(value_t value);
 
-            ByMinuteCounter(const values_t values) : CounterT(values) {}
+            explicit ByMinuteCounter(const values_t& values) : CounterT(values) {}
 
-            virtual bool reset(const DateStamp& base);
-            virtual DateStamp value() const;
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
+            bool reset(const DateStamp& base) override;
+            DateStamp value() const override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
     };
 
-    class ByHourCounter : protected CounterT<unsigned> {
+    class ByHourCounter : public CounterT<unsigned> {
         public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
+            static Counter_ptr init(const values_t& values);
+            static Counter_ptr init(value_t value);
 
-            ByHourCounter(const values_t values) : CounterT(values) {}
-            virtual bool reset(const DateStamp& base);
-            virtual DateStamp value() const;
+            explicit ByHourCounter(const values_t& values) : CounterT(values) {}
 
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
+            bool reset(const DateStamp& base) override;
+            DateStamp value() const override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
     };
 
-    class ByMonthDayCounter : protected CounterT<int> {
+    class ByMonthDayCounter : public CounterT<int> {
         public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
+            static Counter_ptr init(const values_t& values, InvalidDateMode mode = InvalidDateMode::SKIP);
+            static Counter_ptr init(value_t value, InvalidDateMode mode = InvalidDateMode::SKIP);
 
-            ByMonthDayCounter(const values_t values) : CounterT(values) {}
+            ByMonthDayCounter(const values_t& values, InvalidDateMode mode)
+            : CounterT(values), mode(mode), resolvedIdx(0) {}
 
-            virtual bool reset(const DateStamp& base);
-            virtual DateStamp value() const;
-            virtual bool next();
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
-    };
-
-    class ByWeekNoCounter : protected CounterT<unsigned> {
-        public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
-
-            ByWeekNoCounter(const values_t values) : CounterT(values) {}
-
-            virtual DateStamp value() const;
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
-    };
-
-    class ByMonthCounter : protected CounterT<unsigned> {
-        public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
-
-            ByMonthCounter(const values_t values) : CounterT(values) {}
-
-            virtual bool reset(const DateStamp& base);
-            virtual DateStamp value() const;
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
-    };
-
-    class ByYearDayCounter : protected CounterT<int> {
-        public:
-            static Counter_ptr init(const values_t values);
-            static Counter_ptr init(const value_t value);
-
-            ByYearDayCounter(const values_t values) : CounterT(values) {}
-
-            virtual bool reset(const DateStamp& base);
-            virtual DateStamp value() const;
-            virtual bool next();
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const;
-    };
-
-    class IncCounter : protected Counter {
-        public:
-            IncCounter(unsigned interval) : interval(interval) {}
-
-            virtual void str(ostream& out) const;
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const {
-                std::ignore = from;
-                std::ignore = now;
-                return true;
-            }
+            bool reset(const DateStamp& base) override;
+            DateStamp value() const override;
+            bool next() override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
 
         protected:
-            virtual void wrap() {};
-
-            const unsigned interval;
+            InvalidDateMode mode;
+            std::vector<unsigned> resolvedDays;
+            size_t resolvedIdx;
     };
 
-    class SecondInc : protected IncCounter {
+    class ByWeekNoCounter : public CounterT<unsigned> {
         public:
-            static Counter_ptr init(unsigned interval);
+            static Counter_ptr init(const values_t& values, DateTime::Day wkst = DateTime::Day::MON);
+            static Counter_ptr init(value_t value, DateTime::Day wkst = DateTime::Day::MON);
 
-            SecondInc(unsigned interval) : IncCounter(interval) {}
+            ByWeekNoCounter(const values_t& values, DateTime::Day wkst)
+            : CounterT(values), wkst(wkst) {}
 
-            virtual bool reset(const DateStamp& base);
-            virtual bool next();
-
-            virtual const string name() const;
-    };
-
-    class MinuteInc : protected IncCounter {
-        public:
-            static Counter_ptr init(unsigned interval);
-
-            MinuteInc(unsigned interval) : IncCounter(interval) {}
-
-            virtual bool reset(const DateStamp& base);
-            virtual bool next();
-
-            virtual const string name() const;
-    };
-
-    class HourInc : protected IncCounter {
-        public:
-            static Counter_ptr init(unsigned interval);
-
-            HourInc(unsigned interval) : IncCounter(interval) {}
-
-            virtual bool reset(const DateStamp& base);
-            virtual bool next();
-
-            virtual const string name() const;
-    };
-
-    class DayInc : protected IncCounter {
-        public:
-            static Counter_ptr init(unsigned interval);
-
-            DayInc(unsigned interval) : IncCounter(interval) {}
-
-            virtual bool next();
-
-            virtual const string name() const;
-    };
-
-    class WeekInc : protected IncCounter {
-        public:
-            static Counter_ptr init(unsigned interval, DateTime::Day wkst);
-
-            WeekInc(unsigned interval, DateTime::Day wkst) : IncCounter(interval), wkst(wkst) {}
-
-            virtual bool reset(const DateStamp& base);
-            virtual bool next();
-
-            virtual const string name() const;
+            DateStamp value() const override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
 
         protected:
             DateTime::Day wkst;
     };
 
-    class MonthInc : protected IncCounter {
+    class ByMonthCounter : public CounterT<unsigned> {
         public:
-            static Counter_ptr init(unsigned interval);
+            static Counter_ptr init(const values_t& values);
+            static Counter_ptr init(value_t value);
 
-            MonthInc(unsigned interval) : IncCounter(interval) {}
+            explicit ByMonthCounter(const values_t& values) : CounterT(values) {}
 
-            virtual bool reset(const DateStamp& base);
-            virtual bool next();
-
-            virtual const string name() const;
+            bool reset(const DateStamp& base) override;
+            DateStamp value() const override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
     };
 
-    class YearInc : protected IncCounter {
+    class ByYearDayCounter : public CounterT<int> {
+        public:
+            static Counter_ptr init(const values_t& values, InvalidDateMode mode = InvalidDateMode::SKIP);
+            static Counter_ptr init(value_t value, InvalidDateMode mode = InvalidDateMode::SKIP);
+
+            ByYearDayCounter(const values_t& values, InvalidDateMode mode)
+            : CounterT(values), mode(mode), resolvedIdx(0) {}
+
+            bool reset(const DateStamp& base) override;
+            DateStamp value() const override;
+            bool next() override;
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override;
+
+        protected:
+            InvalidDateMode mode;
+            std::vector<unsigned> resolvedOffsets;
+            size_t resolvedIdx;
+    };
+
+    class IncCounter : public Counter {
+        public:
+            explicit IncCounter(unsigned interval) : interval(interval >= 1 ? interval : 1) {}
+
+            void str(ostream& out) const override;
+
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override {
+                (void)from;
+                (void)now;
+                return true;
+            }
+
+        protected:
+            void wrap() override {}
+
+            const unsigned interval;
+    };
+
+    class SecondInc : public IncCounter {
         public:
             static Counter_ptr init(unsigned interval);
+            explicit SecondInc(unsigned interval) : IncCounter(interval) {}
 
-            YearInc(unsigned interval) : IncCounter(interval) {}
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
+    };
 
-            virtual bool reset(const DateStamp& base);
-            virtual bool next();
+    class MinuteInc : public IncCounter {
+        public:
+            static Counter_ptr init(unsigned interval);
+            explicit MinuteInc(unsigned interval) : IncCounter(interval) {}
 
-            virtual const string name() const;
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
+    };
+
+    class HourInc : public IncCounter {
+        public:
+            static Counter_ptr init(unsigned interval);
+            explicit HourInc(unsigned interval) : IncCounter(interval) {}
+
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
+    };
+
+    class DayInc : public IncCounter {
+        public:
+            static Counter_ptr init(unsigned interval);
+            explicit DayInc(unsigned interval) : IncCounter(interval) {}
+
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
+    };
+
+    class WeekInc : public IncCounter {
+        public:
+            static Counter_ptr init(unsigned interval, DateTime::Day wkst);
+            WeekInc(unsigned interval, DateTime::Day wkst) : IncCounter(interval), wkst(wkst) {}
+
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
+
+        protected:
+            DateTime::Day wkst;
+    };
+
+    class MonthInc : public IncCounter {
+        public:
+            static Counter_ptr init(unsigned interval);
+            explicit MonthInc(unsigned interval) : IncCounter(interval) {}
+
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
+    };
+
+    class YearInc : public IncCounter {
+        public:
+            static Counter_ptr init(unsigned interval);
+            explicit YearInc(unsigned interval) : IncCounter(interval) {}
+
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            void advanceTo(const DateStamp& target) override;
+            const string name() const override;
     };
 }
 #endif

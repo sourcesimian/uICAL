@@ -4,21 +4,21 @@
 #ifndef uical_datecalc_h
 #define uical_datecalc_h
 
+#include <cstdint>
+#include <tuple>
+#include "uICAL/types.h"
+
 namespace uICAL {
-    unsigned days_from_civil(int y, unsigned m, unsigned d) noexcept;
-    std::tuple<unsigned, unsigned, unsigned> civil_from_days(int z) noexcept;
-    bool is_leap(unsigned y) noexcept;
+    int64_t days_from_civil(int y, unsigned m, unsigned d) noexcept;
+    std::tuple<int, unsigned, unsigned> civil_from_days(int64_t z) noexcept;
+    bool is_leap(int y) noexcept;
     unsigned last_day_of_month_common_year(unsigned m) noexcept;
-    unsigned last_day_of_month_leap_year(unsigned m) noexcept;
-    unsigned last_day_of_month(unsigned y, unsigned m) noexcept;
-    unsigned weekday_from_days(unsigned z) noexcept;
-    unsigned weekday_difference(unsigned x, unsigned y) noexcept;
-    unsigned next_weekday(unsigned wd) noexcept;
-    unsigned prev_weekday(unsigned wd) noexcept;
+    unsigned last_day_of_month(int y, unsigned m) noexcept;
+    unsigned weekday_from_days(int64_t z) noexcept;
 
-    using dhms_t = std::tuple<unsigned, unsigned, unsigned, unsigned>;
+    using dhms_t = std::tuple<int64_t, unsigned, unsigned, unsigned>;
 
-    dhms_t to_dhms(seconds_t seconds);
-    seconds_t to_seconds(unsigned day, unsigned hour, unsigned minute, unsigned second);
+    dhms_t to_dhms(seconds_t seconds) noexcept;
+    seconds_t to_seconds(int64_t day, unsigned hour, unsigned minute, unsigned second) noexcept;
 }
 #endif

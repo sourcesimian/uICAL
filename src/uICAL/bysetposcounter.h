@@ -4,29 +4,32 @@
 #ifndef uical_bysetpos_h
 #define uical_bysetpos_h
 
+#include <vector>
 #include "uICAL/counter.h"
 
 namespace uICAL {
     class DateStamp;
 
-    class BySetPosCounter : protected CounterT<int> {
+    class BySetPosCounter : public CounterT<int> {
         public:
             static Counter_ptr init(Counter_ptr counter, const values_t& values);
 
-            virtual bool reset(const DateStamp& base);
-            virtual DateStamp value() const;
-
-            virtual bool syncLock(const DateStamp& from, const DateStamp& now) const;
-            virtual const string name() const { return "BySetPos"; }
-
-            virtual void str(ostream& out) const;
-
-        protected:
             BySetPosCounter(Counter_ptr counter, const values_t& values);
             virtual ~BySetPosCounter() = default;
 
+            bool reset(const DateStamp& base) override;
+            bool next() override;
+            DateStamp value() const override;
+
+            bool syncLock(const DateStamp& from, const DateStamp& now) const override;
+            const string name() const override { return "BySetPos"; }
+
+            void str(ostream& out) const override;
+
+        protected:
             Counter_ptr counter;
-            std::vector<DateStamp> results;
+            std::vector<DateStamp> selected;
+            size_t selectedIdx;
     };
 }
 #endif

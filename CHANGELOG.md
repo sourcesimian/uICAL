@@ -2,6 +2,33 @@
 
 ---
 
+## [2.0.0] - 2026-12-28
+
+### Added
+- Single-pass constant-memory streaming APIs: `Calendar::collectUpcoming()` and `Calendar::forEachOccurrence()`.
+- Non-throwing `uICAL::Status` / `ErrorCode` APIs and `-DUICAL_NO_EXCEPTIONS` support (`Error` now derives from `std::exception` when exceptions are enabled).
+- `ParseOptions` configuration struct (replaces global mutable `InvalidDateMode` state).
+- Buffered 512-byte Arduino `istream_Stream` with optional caller-supplied (PSRAM) buffer, `Client&` disconnect detection, timeout tracking, and FreeRTOS yielding; plus zero-copy `istream_cstr`.
+- Filter-before-unfold `VLineStream` with 1-line lookahead (eliminates `Stream::peek()` TCP packet-split bugs and multi-KB `DESCRIPTION` heap churn).
+- Dynamic `VTIMEZONE` DST support (`STANDARD` + `DAYLIGHT` transitions for Northern and Southern hemispheres).
+- Full RFC 5545 property support: `EXDATE` (multiple/comma-separated), `RDATE`, `DURATION`, `STATUS:CANCELLED`, `RECURRENCE-ID` overrides, quoted parameter values, case-insensitive parsing, and RFC 5545 text unescaping.
+- O(1) fast-forward seeking in `RRuleIter` for unbounded recurrences without `COUNT`.
+
+### Fixed
+- Stack buffer overflows in `string::fmt()` and `_logging_msg()`.
+- Undefined behavior in `std::isspace(char)` on UTF-8 bytes, `BySetPosCounter` out-of-bounds indexing, `ByMonth=0` OOB lookup, `parseByDay` underflow, and null pointer dereferences.
+- `TZMap` reading `TZOFFSETFROM` (DST offset) instead of `TZOFFSETTO` (standard offset).
+- `DateStamp::decMonth(1)` from January skipping December and landing on November.
+- `ByYearDayCounter` negative offset off-by-one (`BYYEARDAY=-1`) and `ByWeekDayCounter` spillover (`BYDAY=5MO`).
+- `Cascade::resetCascade()` throwing `ImplementationError` on leap-day yearly recurrences in `SKIP` mode.
+- `RRule::frequencyAsString()` typos (`"WEELKY"`, `"WEEKLY"` for `YEARLY`) and `INTERVAL=0` infinite loops.
+- `VLineStream` stripping significant trailing spaces at fold boundaries (`rtrim`) and peeking past `END:VCALENDAR`.
+- `VEvent` applying `DTSTART`'s `TZID` to `DTEND`, and allocating full `RRule`/`TZ` objects on the heap for non-recurring/UTC events.
+- Pre-1970 date underflow and `EpochTime::NaN` colliding with year 2106.
+- CPython `PyDict_SetItemString` reference leaks and unconstructed `std::shared_ptr` UB in `python-module/`.
+
+---
+
 ## [0.0.6] - 2026-08-05
 
 Fixed

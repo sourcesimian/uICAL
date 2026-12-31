@@ -4,6 +4,8 @@
 #ifndef uical_base_h
 #define uical_base_h
 
+#include <memory>
+
 namespace uICAL {
     class string;
     class ostream;
@@ -19,7 +21,11 @@ namespace uICAL {
 
     template<typename T>
     ostream& operator << (ostream& out, const std::shared_ptr<T>& b) {
-        b->str(out);
+        if (b) {
+            b->str(out);
+        } else {
+            out << "(null)";
+        }
         return out;
     }
 }

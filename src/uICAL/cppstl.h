@@ -1,15 +1,23 @@
 /*############################################################################
 # Copyright (c) 2020 Source Simian  :  https://github.com/sourcesimian/uICAL #
 ############################################################################*/
-#ifdef uical_cppstl_h
-    #warning "uICAL/cppstl.h used in a .h file"
-#endif
+#ifndef uical_cppstl_h
 #define uical_cppstl_h
 
 #include <algorithm>
+#include <cctype>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
-#include <memory>
-#include <tuple>
-#include <vector>
+#include <limits>
 #include <map>
+#include <memory>
 #include <stdexcept>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#endif

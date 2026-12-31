@@ -15,7 +15,7 @@
       "maintainer": true
     }
   ],
-  "version": "0.0.6",
+  "version": "2.0.0",
   "license": "MIT",
   "export": {
     "include":

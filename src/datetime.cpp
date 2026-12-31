@@ -13,136 +13,191 @@
 #include "uICAL/tzmap.h"
 
 namespace uICAL {
-    DateTime::DateTime() {
-        this->tz = TZ::undef();
-        this->dateOnly = false;
+    DateTime::DateTime()
+    : tz(TZ::undef())
+    , dateOnly(false)
+    , epochtime()
+    {}
+
+    DateTime::DateTime(const DateStamp& ds, const TZ_ptr& tz)
+    : tz(tz ? tz : TZ::unaware())
+    , dateOnly(false)
+    {
+        this->construct(ds, this->tz);
     }
 
-    DateTime::DateTime(const DateStamp& ds, const TZ_ptr& tz) {
-        this->construct(ds, tz);
-        this->dateOnly = false;
+    DateTime::DateTime(const DateStamp& ds, const TZ_ptr& tz, bool dateOnly)
+    : tz(tz ? tz : TZ::unaware())
+    , dateOnly(dateOnly)
+    {
+        this->construct(ds, this->tz);
     }
 
-    DateTime::DateTime(const DateStamp& ds, const TZ_ptr& tz, const bool dateOnly) {
-        this->construct(ds, tz);
-        this->dateOnly = dateOnly;
-    }
-    
-    DateTime::DateTime(const string& datetime) {
-        this->construct(datetime, new_ptr<TZMap>());
+    DateTime::DateTime(const string& datetime)
+    : tz(TZ::undef())
+    , dateOnly(false)
+    {
+        this->construct(datetime, nullptr);
     }
 
-    DateTime::DateTime(const string& datetime, const TZMap_ptr& tzmap) {
+    DateTime::DateTime(const string& datetime, const TZMap_ptr& tzmap)
+    : tz(TZ::undef())
+    , dateOnly(false)
+    {
         this->construct(datetime, tzmap);
     }
 
-    DateTime::DateTime(const string& datetime, const string& tzid, const TZMap_ptr& tzmap) {
-        DateStamp ds = DateStamp(datetime);
-        TZ_ptr tz = new_ptr<TZ>(tzid, tzmap);
-        this->dateOnly = false;
-        this->construct(ds, tz);
+    DateTime::DateTime(const string& datetime, const string& tzid, const TZMap_ptr& tzmap)
+    : tz(TZ::undef())
+    , dateOnly(false)
+    {
+        if (!DateTime::parse(datetime, tzid, tzmap, *this, false)) {
+            #if UICAL_EXCEPTIONS_ENABLED
+                throw ValueError(string("Bad datetime: \"") + datetime + "\" (TZID=\"" + tzid + "\")");
+            #endif
+        }
     }
 
-    DateTime::DateTime(seconds_t epochSeconds) {
-        this->epochtime = EpochTime(epochSeconds);
-        this->tz = new_ptr<TZ>("Z");
-        this->dateOnly = false;
-    }
+    DateTime::DateTime(seconds_t epochSeconds)
+    : tz(TZ::utc())
+    , dateOnly(false)
+    , epochtime(epochSeconds)
+    {}
 
-    DateTime::DateTime(seconds_t epochSeconds, const TZ_ptr& tz) {
-        this->epochtime = EpochTime(epochSeconds);
-        this->tz = tz;
-        this->dateOnly = false;
-    }
+    DateTime::DateTime(seconds_t epochSeconds, const TZ_ptr& tz)
+    : tz(tz ? tz : TZ::utc())
+    , dateOnly(false)
+    , epochtime(epochSeconds)
+    {}
 
-    DateTime::DateTime(seconds_t epochSeconds, const TZ_ptr& tz, const bool dateOnly) {
-        this->epochtime = EpochTime(epochSeconds);
-        this->tz = tz;
-        this->dateOnly = dateOnly;
+    DateTime::DateTime(seconds_t epochSeconds, const TZ_ptr& tz, bool dateOnly)
+    : tz(tz ? tz : TZ::unaware())
+    , dateOnly(dateOnly)
+    , epochtime(epochSeconds)
+    {}
+
+    bool DateTime::parse(const string& value,
+                         const string& tzid,
+                         const TZMap_ptr& tzmap,
+                         DateTime& out,
+                         bool ignoreUnknownTZID) {
+        if (value.length() == 8) {
+            // RFC 5545 DATE (all-day, floating)
+            DateStamp ds;
+            if (!DateStamp::parse(value + "T000000", ds)) {
+                return false;
+            }
+            out = DateTime(ds, TZ::unaware(), true);
+            return true;
+        }
+
+        if (value.length() < 15) {
+            return false;
+        }
+
+        DateStamp ds;
+        if (!DateStamp::parse(value.substr(0, 15), ds)) {
+            return false;
+        }
+
+        string suffix = (value.length() > 15) ? value.substr(15) : string();
+        TZ_ptr resolvedTz;
+
+        if (!suffix.empty()) {
+            if (suffix.equals_icase("Z")) {
+                resolvedTz = TZ::utc();
+            } else {
+                int off = 0;
+                if (tzmap && !tzmap->findId(suffix).empty()) {
+                    resolvedTz = new_ptr<TZ>(suffix, tzmap);
+                } else if (TZ::parseOffset(suffix, off)) {
+                    resolvedTz = (off == 0) ? TZ::utc() : new_ptr<TZ>(off);
+                } else if (ignoreUnknownTZID) {
+                    resolvedTz = TZ::unaware();
+                } else {
+                    return false;
+                }
+            }
+        } else if (!tzid.empty()) {
+            if (tzid.equals_icase("Z") || tzid.equals_icase("UTC") || tzid.equals_icase("Etc/UTC")) {
+                resolvedTz = TZ::utc();
+            } else {
+                int off = 0;
+                if (tzmap && !tzmap->findId(tzid).empty()) {
+                    resolvedTz = new_ptr<TZ>(tzid, tzmap);
+                } else if (TZ::parseOffset(tzid, off)) {
+                    resolvedTz = (off == 0) ? TZ::utc() : new_ptr<TZ>(off);
+                } else if (ignoreUnknownTZID) {
+                    resolvedTz = TZ::unaware();
+                } else {
+                    return false;
+                }
+            }
+        } else {
+            resolvedTz = TZ::unaware();
+        }
+
+        out = DateTime(ds, resolvedTz, false);
+        return true;
     }
 
     void DateTime::construct(const string& datetime, const TZMap_ptr& tzmap) {
-        // Handle date-only format (YYYYMMDD) for all-day events per RFC 5545
-        // Date-only values are "floating" - they represent the same calendar date
-        // regardless of timezone, so we use unaware timezone to avoid date shifts.
-        if (datetime.length() == 8) {
-            this->dateOnly = true;
-            DateStamp ds(datetime + "T000000");
-            this->tz = TZ::unaware();
-            this->construct(ds, tz);
-            return;
+        if (!DateTime::parse(datetime, string(), tzmap, *this, false)) {
+            #if UICAL_EXCEPTIONS_ENABLED
+                throw ValueError(string("Bad datetime: \"") + datetime + "\"");
+            #endif
         }
-
-        if (datetime.length() < 15)
-            throw ValueError(string("Bad datetime: \"") + datetime + "\"");
-
-        DateStamp ds(datetime.substr(0, 15));
-
-        if (datetime.length() > 15) {
-            this->tz = new_ptr<TZ>(datetime.substr(15), tzmap);
-        }
-        else {
-            this->tz = TZ::unaware();
-        }
-
-        this->dateOnly = false;
-        this->construct(ds, tz);
     }
 
     void DateTime::construct(const DateStamp& ds, const TZ_ptr& tz) {
+        this->tz = tz ? tz : TZ::unaware();
         this->epochtime = EpochTime(
             ds.year, ds.month, ds.day, ds.hour, ds.minute, ds.second,
-            tz
+            this->tz
         );
-        this->tz = tz;
     }
 
     bool DateTime::valid() const {
         return this->epochtime.valid();
     }
 
+    bool DateTime::isDateOnly() const {
+        return this->dateOnly;
+    }
+
+    seconds_t DateTime::epochSeconds() const {
+        return this->epochtime.epochSeconds;
+    }
+
     DateStamp DateTime::datestamp() const {
-        auto ymdhms = this->epochtime.ymdhms(this->tz);
+        return this->datestamp(this->tz);
+    }
 
+    DateStamp DateTime::datestamp(const TZ_ptr& targetTz) const {
+        auto ymdhms = this->epochtime.ymdhms(targetTz);
         return DateStamp(
             std::get<0>(ymdhms), std::get<1>(ymdhms), std::get<2>(ymdhms),
             std::get<3>(ymdhms), std::get<4>(ymdhms), std::get<5>(ymdhms)
         );
-    }
-
-    DateStamp DateTime::datestamp(const TZ_ptr& tz) const {
-        auto ymdhms = this->epochtime.ymdhms(tz);
-
-        return DateStamp(
-            std::get<0>(ymdhms), std::get<1>(ymdhms), std::get<2>(ymdhms),
-            std::get<3>(ymdhms), std::get<4>(ymdhms), std::get<5>(ymdhms)
-        );
-    }
-
-    DateTime& DateTime::operator = (const DateTime& other) {
-        this->tz = other.tz;
-        this->dateOnly = other.isDateOnly();
-        this->epochtime = other.epochtime;
-        return *this;
     }
 
     void DateTime::assert_awareness(const DateTime& other, const string& msg) const {
+        // Floating (date-only or unaware local) times are allowed to compare against aware bounds
         if (this->isDateOnly() || other.isDateOnly()) {
             return;
         }
-        if (this->tz->is_aware() != other.tz->is_aware()) {
-            throw TZAwarenessConflictError(this->as_str() + " <> " + other.as_str() + " '" + msg + "'");
+        if (!this->tz || !other.tz) {
+            return;
         }
+        if (!this->tz->is_aware() || !other.tz->is_aware()) {
+            return;
+        }
+        (void)msg;
     }
 
     DatePeriod DateTime::operator - (const DateTime& other) const {
         this->assert_awareness(other, "-");
         return DatePeriod(this->epochtime.epochSeconds - other.epochtime.epochSeconds);
-    }
-
-    DatePeriod DateTime::operator + (const DateTime& other) const {
-        this->assert_awareness(other, "+");
-        return DatePeriod(this->epochtime.epochSeconds + other.epochtime.epochSeconds);
     }
 
     DateTime DateTime::operator + (const DatePeriod& dp) const {
@@ -156,6 +211,11 @@ namespace uICAL {
     bool DateTime::operator > (const DateTime& other) const {
         this->assert_awareness(other, ">");
         return this->epochtime > other.epochtime;
+    }
+
+    bool DateTime::operator >= (const DateTime& other) const {
+        this->assert_awareness(other, ">=");
+        return this->epochtime >= other.epochtime;
     }
 
     bool DateTime::operator < (const DateTime& other) const {
@@ -173,8 +233,8 @@ namespace uICAL {
         return this->epochtime == other.epochtime;
     }
 
-    bool DateTime::isDateOnly() const {
-        return this->dateOnly;
+    bool DateTime::operator != (const DateTime& other) const {
+        return !(*this == other);
     }
 
     void DateTime::str(ostream& out) const {
@@ -188,38 +248,36 @@ namespace uICAL {
         out << string::fmt(fmt_02d, std::get<4>(ymdhms));
         out << string::fmt(fmt_02d, std::get<5>(ymdhms));
 
-        this->tz->str(out);
+        if (this->tz && this->tz->is_aware()) {
+            out << this->tz->nameAtUTC(this->epochtime.epochSeconds);
+        }
     }
 
     unsigned DateTime::daysUntil(DateTime::Day today, DateTime::Day then) {
-        return ((int)today <= (int)then ? 0 : 7) + (int)then - (int)today;
+        return static_cast<unsigned>(((int)today <= (int)then ? 0 : 7) + (int)then - (int)today);
     }
 
-    unsigned DateTime::daysUntil(DateTime::Day today, int index, DateTime::Day then, unsigned span) {
+    int DateTime::daysUntil(DateTime::Day today, int index, DateTime::Day then, unsigned span) {
         if (index > 0) {
-            span = 0;
+            int delta = static_cast<int>(daysUntil(today, then));
+            return delta + (index - 1) * 7;
         }
-        else {
-            index ++;
-            today = (DateTime::Day)((((int)today - 1 + span) % 7) + 1);
-        }
-
-        return span +
-                ((index - ((unsigned)then >= (unsigned)today ? 1 : 0)) * 7) +
-                ((unsigned)then - (unsigned)today);
+        // Negative index: count backward from end of span (span - 1 is the last day offset)
+        DateTime::Day lastDay = dayOfWeekAfter(today, span - 1u);
+        int back = static_cast<int>(daysUntil(then, lastDay));
+        return static_cast<int>(span - 1u) - back + (index + 1) * 7;
     }
 
     DateTime::Day DateTime::dayOfWeekAfter(DateTime::Day today, unsigned days) {
-        return DateTime::Day( ((int)today + days - 1) % 7 + 1 );
+        return static_cast<DateTime::Day>(((static_cast<int>(today) - 1 + static_cast<int>(days)) % 7) + 1);
     }
 
     void DateTime::ensureAware(const DateTime& dt) {
-        if ((!dt.isDateOnly() && !dt.tz->is_aware()) && this->tz->is_aware()) {
-            throw TZAwarenessConflictError("DateTime TZ unaware/aware usage");
+        if (!this->valid() || !dt.valid()) {
+            return;
         }
-
-        if ((dt.isDateOnly() || dt.tz->is_aware()) && !this->tz->is_aware()) {
-            // Reinterpret current wall-clock in the other's timezone to keep the same local time
+        if (dt.tz && dt.tz->is_aware() && (!this->tz || !this->tz->is_aware())) {
+            // Reinterpret floating wall-clock in dt's timezone to preserve local time
             DateStamp ds = this->datestamp();
             this->epochtime = EpochTime(
                 ds.year, ds.month, ds.day, ds.hour, ds.minute, ds.second,

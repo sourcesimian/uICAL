@@ -9,59 +9,146 @@
 #include "uICAL/vline.h"
 
 namespace uICAL {
+    namespace {
+        string toUpperSlice(const char* data, size_t len) {
+            string out;
+            out.reserve_cap(len);
+            for (size_t i = 0; i < len; ++i) {
+                unsigned char c = static_cast<unsigned char>(data[i]);
+                char uc = (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : static_cast<char>(c);
+                out.append_raw(&uc, 1);
+            }
+            return out;
+        }
+    }
+
     VLine::VLine(const string& line) {
-        if(line.empty()) {
-            log_error("%s", "VLINE is empty");
-            throw ParseError("VLINE is empty");
+        string err;
+        if (!VLine::parse(line, *this, &err)) {
+            log_error("%s", err.c_str());
+            #if UICAL_EXCEPTIONS_ENABLED
+                throw ParseError(err);
+            #endif
+        }
+    }
+
+    bool VLine::parse(const string& line, VLine& out, string* errorMsg) {
+        return VLine::parse(line.c_str(), line.length(), out, errorMsg);
+    }
+
+    bool VLine::parse(const char* data, size_t len, VLine& out, string* errorMsg) {
+        out.name.clear();
+        out.value.clear();
+        out.params.clear();
+
+        if (!data || len == 0) {
+            if (errorMsg) *errorMsg = "VLINE is empty";
+            return false;
         }
 
-        size_t colon = line.find(":");
-        size_t semicolon = line.find(";");
+        // Scan for first unquoted ';' and first unquoted ':' per RFC 5545 §3.1
+        bool inQuotes = false;
+        size_t colon = string::npos;
+        size_t firstSemi = string::npos;
+
+        for (size_t i = 0; i < len; ++i) {
+            char c = data[i];
+            if (c == '"') {
+                inQuotes = !inQuotes;
+            } else if (!inQuotes) {
+                if (c == ';' && firstSemi == string::npos) {
+                    firstSemi = i;
+                } else if (c == ':') {
+                    colon = i;
+                    break;
+                }
+            }
+        }
 
         if (colon == string::npos) {
-            log_error("VLINE does not have a ':' \"%s\"", line.c_str());
-            throw ParseError(string("VLINE does not have a ':' \"") + line + "\"");
+            if (errorMsg) {
+                *errorMsg = string("VLINE does not have a ':' \"") + string(data, len) + "\"";
+            }
+            return false;
         }
 
-        if (semicolon != string::npos && semicolon < colon) {
-            this->name = line.substr(0, semicolon);
-            this->readParams(line.substr(semicolon + 1, colon - semicolon - 1));
+        if (firstSemi != string::npos && firstSemi < colon) {
+            out.name = toUpperSlice(data, firstSemi);
+            if (!out.readParams(data + firstSemi + 1, colon - firstSemi - 1, errorMsg)) {
+                return false;
+            }
+        } else {
+            out.name = toUpperSlice(data, colon);
         }
-        else {
-            this->name = line.substr(0, colon);
+
+        if (out.name.empty()) {
+            if (errorMsg) *errorMsg = "VLINE has empty property name";
+            return false;
         }
-        this->value = line.substr(colon + 1, line.length() - colon - 1);
+
+        out.value = string(data + colon + 1, len - colon - 1);
+        return true;
     }
 
-    string VLine::getParam(const string& key) {
-        for (auto param : this->params) {
-            if (param.first == key) {
-                return param.second;
+    bool VLine::readParams(const char* data, size_t len, string* errorMsg) {
+        size_t start = 0;
+        bool inQuotes = false;
+
+        for (size_t i = 0; i <= len; ++i) {
+            if (i < len && data[i] == '"') {
+                inQuotes = !inQuotes;
+                continue;
+            }
+            if (i == len || (!inQuotes && data[i] == ';')) {
+                size_t segLen = i - start;
+                if (segLen > 0) {
+                    const char* seg = data + start;
+                    // Find '=' outside quotes
+                    size_t eq = string::npos;
+                    for (size_t j = 0; j < segLen; ++j) {
+                        if (seg[j] == '=') {
+                            eq = j;
+                            break;
+                        }
+                    }
+                    if (eq == string::npos || eq == 0) {
+                        if (errorMsg) {
+                            *errorMsg = string("Bad param: ") + string(seg, segLen);
+                        }
+                        return false;
+                    }
+                    string pName = toUpperSlice(seg, eq);
+                    const char* vStart = seg + eq + 1;
+                    size_t vLen = segLen - eq - 1;
+                    // Strip surrounding RFC 5545 double quotes on parameter value
+                    if (vLen >= 2 && vStart[0] == '"' && vStart[vLen - 1] == '"') {
+                        ++vStart;
+                        vLen -= 2;
+                    }
+                    this->params[pName] = string(vStart, vLen);
+                }
+                start = i + 1;
             }
         }
-        return string("");
+        return true;
     }
 
-    void VLine::readParams(const string& str) {
-        str.tokenize(';', [&](const string token){
-            size_t equals = token.find("=");
-            if (equals == string::npos) {
-                log_error("Bad param: \"%s\"", token.c_str());
-                throw ParseError(string("Bad param: ") + token);
-            }
-            const string name = token.substr(0, equals);
-            const string value = token.substr(equals + 1, token.length());
-            this->params.insert(std::pair<string, string>(name, value));
-        });
+    string VLine::getParam(const string& key) const {
+        auto it = this->params.find(key.to_upper());
+        if (it != this->params.end()) {
+            return it->second;
+        }
+        return string();
+    }
+
+    bool VLine::hasParam(const string& key) const {
+        return this->params.find(key.to_upper()) != this->params.end();
     }
 
     void VLine::str(ostream& out) const {
         out << this->name;
-        if (this->params.size()) {
-            for (auto kv : this->params) {
-                out << ";";
-                out << kv.first << "=" << kv.second ;
-            }
+        for (const auto& kv : this->params) {
+            out << ";" << kv.first << "=" << kv.second;
         }
         out << ":" << this->value;
     }

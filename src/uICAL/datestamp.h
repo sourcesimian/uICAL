@@ -12,12 +12,15 @@ namespace uICAL {
     class DateStamp : public Base {
         public:
             DateStamp();
-            DateStamp(const string& datestamp);
-            DateStamp(unsigned year, unsigned month, unsigned day, unsigned hour, unsigned minute, unsigned second);
+            explicit DateStamp(const string& datestamp);
+            DateStamp(int year, unsigned month, unsigned day,
+                      unsigned hour, unsigned minute, unsigned second);
 
-            void str(ostream& out) const;
+            static bool parse(const string& datestamp, DateStamp& out);
 
-            unsigned year;
+            void str(ostream& out) const override;
+
+            int year;
             unsigned month;
             unsigned day;
             unsigned hour;
@@ -27,7 +30,7 @@ namespace uICAL {
             bool valid() const;
 
             DateTime::Day dayOfWeek() const;
-            unsigned weekNo() const;
+            unsigned weekNo(DateTime::Day wkst = DateTime::Day::MON) const;
             unsigned dayOfYear() const;
             unsigned daysInMonth() const;
             unsigned daysInYear() const;
@@ -43,21 +46,21 @@ namespace uICAL {
             void decDay(unsigned n);
             void decMonth(unsigned n);
 
-            void setWeekNo(unsigned n);
+            void setWeekNo(unsigned n, DateTime::Day wkst = DateTime::Day::MON);
 
             DateStamp(const DateStamp&) = default;
-            DateStamp& operator = (const DateStamp& ds);
+            DateStamp& operator = (const DateStamp& ds) = default;
 
             bool operator > (const DateStamp& ds) const;
+            bool operator >= (const DateStamp& ds) const;
             bool operator < (const DateStamp& ds) const;
             bool operator <= (const DateStamp& ds) const;
             bool operator == (const DateStamp& ds) const;
             bool operator != (const DateStamp& ds) const;
 
         protected:
-            seconds_t index() const;
             void validate() const;
-            DateTime::Day getWeekDay(unsigned days) const;
+            static DateTime::Day getWeekDay(int64_t days);
     };
 }
 #endif
