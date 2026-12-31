@@ -48,6 +48,15 @@ void halt() {
     }
 }
 
+void printHeapInfo(const char* label) {
+    Serial.printf("[%s] Heap: free=%u, minFree=%u, maxAlloc=%u, total=%u\n",
+                  label,
+                  ESP.getFreeHeap(),
+                  ESP.getMinFreeHeap(),
+                  ESP.getMaxAllocHeap(),
+                  ESP.getHeapSize());
+}
+
 void setup() {
     Serial.begin(115200);
     delay(1000);
@@ -94,9 +103,19 @@ void loop() {
     opts.skipMalformedEvents = true;
 
     std::vector<uICAL::CalendarEntry> upcoming;
+    uint32_t heapBeforeParse = ESP.getFreeHeap();
+    printHeapInfo("Before parse");
+
     uICAL::Status st = uICAL::Calendar::collectUpcoming(
         istm, calBegin, calEnd, 8, upcoming, opts);
+
+    uint32_t heapAfterParse = ESP.getFreeHeap();
+    printHeapInfo("After parse");
+    Serial.printf("[Parse delta] free heap change: %ld bytes\n",
+                  static_cast<long>(heapAfterParse) - static_cast<long>(heapBeforeParse));
+
     https.end();
+    printHeapInfo("After https.end");
 
     if (!st.ok()) {
         Serial.printf("Calendar parse failed: %s\n", st.message.c_str());
