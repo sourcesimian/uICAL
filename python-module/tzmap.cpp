@@ -1,6 +1,9 @@
 /*############################################################################
 # Copyright (c) 2025 Source Simian  :  https://github.com/sourcesimian/uICAL #
 ############################################################################*/
+#include <fstream>
+#include <new>
+
 #include "uICAL/cppstl.h"
 #include "uICAL/types.h"
 #include "uICAL/error.h"
@@ -8,8 +11,6 @@
 #include "uICAL/stream.h"
 #include "uICAL/calendar.h"
 #include "uICAL/vobject.h"
-
-#include <fstream>
 
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -22,7 +23,7 @@ namespace uical_python {
     static void
     TZMap_dealloc(TZMapObject *self)
     {
-        self->tzmap = nullptr;
+        self->tzmap.~shared_ptr();
         Py_TYPE(self)->tp_free((PyObject *) self);
     }
 
@@ -32,10 +33,9 @@ namespace uical_python {
         std::ignore = args;
         std::ignore = kwds;
 
-        TZMapObject *self;
-        self = (TZMapObject *) type->tp_alloc(type, 0);
+        TZMapObject *self = (TZMapObject *) type->tp_alloc(type, 0);
         if (self != NULL) {
-            self->tzmap = nullptr;
+            new (&self->tzmap) uICAL::TZMap_ptr();
         }
         return (PyObject *) self;
     }
@@ -48,10 +48,9 @@ namespace uical_python {
 
         try {
             self->tzmap = uICAL::new_ptr<uICAL::TZMap>();
-
             return 0;
         }
-        catch (uICAL::Error ex) {
+        catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return -1;
         }
@@ -69,7 +68,7 @@ namespace uical_python {
             }
             self->tzmap->add(std::string(tzid), std::string(name), std::string(offset));
             Py_RETURN_NONE;
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return NULL;
         }
@@ -83,13 +82,6 @@ namespace uical_python {
             return NULL;
         }
 
-        // std::ifstream input(path);
-        // uICAL::istream_stl input(path);
-        // if (!input.is_open()) {
-        //     PyErr_Format(PyExc_IOError, "Cannot open %s", path);
-        //     return NULL;
-        // }
-
         try {
             std::ifstream input(path);
             if (!input.is_open()) {
@@ -98,12 +90,10 @@ namespace uical_python {
             }
 
             uICAL::istream_stl ical(input);
-
             auto skipEvents = [](const uICAL::VEvent&) { return false; };
             uICAL::Calendar::load(ical, self->tzmap, skipEvents);
-
             Py_RETURN_NONE;
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return NULL;
         }
@@ -114,12 +104,9 @@ namespace uical_python {
     {
         try {
             const char* tzid;
-            if (!PyArg_ParseTuple(args, "s", &tzid)) {
-                return NULL;
-            }
-            int offset = self->tzmap->getOffset(std::string(tzid));
-            return PyLong_FromLong(offset);
-        } catch (uICAL::Error& ex) {
+            if (!PyArg_ParseTuple(args, "s", &tzid)) return NULL;
+            return PyLong_FromLong(self->tzmap->getOffset(std::string(tzid)));
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return NULL;
         }
@@ -130,12 +117,10 @@ namespace uical_python {
     {
         try {
             const char* tzid;
-            if (!PyArg_ParseTuple(args, "s", &tzid)) {
-                return NULL;
-            }
+            if (!PyArg_ParseTuple(args, "s", &tzid)) return NULL;
             std::string name = self->tzmap->getName(std::string(tzid));
             return PyUnicode_FromString(name.c_str());
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return NULL;
         }
@@ -146,12 +131,10 @@ namespace uical_python {
     {
         try {
             const char* nameOrId;
-            if (!PyArg_ParseTuple(args, "s", &nameOrId)) {
-                return NULL;
-            }
+            if (!PyArg_ParseTuple(args, "s", &nameOrId)) return NULL;
             std::string id = self->tzmap->findId(std::string(nameOrId));
             return PyUnicode_FromString(id.c_str());
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return NULL;
         }
@@ -161,29 +144,20 @@ namespace uical_python {
     TZMap__str__(PyObject *s) {
         TZMapObject* self = (TZMapObject*)s;
         try {
-            PyObject* ret = PyUnicode_FromString(self->tzmap->as_str().c_str());
-            return ret;
-        } catch (uICAL::Error ex) {
+            if (!self->tzmap) return PyUnicode_FromString("<uninitialized TZMap>");
+            return PyUnicode_FromString(self->tzmap->as_str().c_str());
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
-            return 0;
+            return NULL;
         }
     }
 
     static PyMethodDef TZMap_methods[] = {
-        {"add", (PyCFunction)TZMap_add, METH_VARARGS,
-            "Add a time zone by ID, name, and offset"
-        },
-        {"getOffset", (PyCFunction)TZMap_get_offset, METH_VARARGS,
-            "Get offset by TZID"
-        },
-        {"getName", (PyCFunction)TZMap_get_name, METH_VARARGS,
-            "Get name by TZID"
-        },
-        {"findId", (PyCFunction)TZMap_find_id, METH_VARARGS,
-            "Find TZID by name or ID"
-        },
-        {"fromFile", (PyCFunction)TZMap_from_file, METH_VARARGS,
-            "Load VTIMEZONE components from an .ics file into this TZMap"},
+        {"add", (PyCFunction)TZMap_add, METH_VARARGS, "Add a time zone by ID, name, and offset"},
+        {"getOffset", (PyCFunction)TZMap_get_offset, METH_VARARGS, "Get offset by TZID"},
+        {"getName", (PyCFunction)TZMap_get_name, METH_VARARGS, "Get name by TZID"},
+        {"findId", (PyCFunction)TZMap_find_id, METH_VARARGS, "Find TZID by name or ID"},
+        {"fromFile", (PyCFunction)TZMap_from_file, METH_VARARGS, "Load VTIMEZONE components from an .ics file"},
         {NULL, NULL, 0, NULL}
     };
 
@@ -211,7 +185,6 @@ namespace uical_python {
             Py_DECREF(&TZMapType);
             return false;
         }
-
         return true;
     }
 }

@@ -10,26 +10,33 @@
 #include "uICAL/vobject.h"
 
 namespace uICAL {
-    VObject::VObject()
-    {}
-
     const string& VObject::getName() const {
         return this->name;
     }
 
     VLine_ptr VObject::getPropertyByName(const string& name) const {
-        for (auto line : this->lines) {
-            if (line->name == name) {
+        for (const auto& line : this->lines) {
+            if (line->name.equals_icase(name)) {
                 return line;
             }
         }
         return nullptr;
     }
 
+    std::vector<VLine_ptr> VObject::getPropertiesByName(const string& name) const {
+        std::vector<VLine_ptr> ret;
+        for (const auto& line : this->lines) {
+            if (line->name.equals_icase(name)) {
+                ret.push_back(line);
+            }
+        }
+        return ret;
+    }
+
     VObject::vector VObject::listObjects(const string& name) const {
         VObject::vector ret;
-        for (auto child : this->children) {
-            if (child->name == name) {
+        for (const auto& child : this->children) {
+            if (child->name.equals_icase(name)) {
                 ret.push_back(child);
             }
         }
@@ -38,15 +45,13 @@ namespace uICAL {
 
     void VObject::str(ostream& out) const {
         out << "BEGIN:" << this->name << uICAL::endl;
-        for (auto line : this->lines) {
+        for (const auto& line : this->lines) {
             line->str(out);
             out << uICAL::endl;
         }
-
-        for (auto child : this->children) {
+        for (const auto& child : this->children) {
             child->str(out);
         }
-
         out << "END:" << this->name << uICAL::endl;
     }
 }

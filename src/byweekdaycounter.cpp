@@ -4,152 +4,119 @@
 #include "uICAL/cppstl.h"
 #include "uICAL/types.h"
 #include "uICAL/error.h"
+#include "uICAL/logging.h"
 #include "uICAL/util.h"
 #include "uICAL/rrule.h"
 #include "uICAL/byweekdaycounter.h"
 
 namespace uICAL {
-    const unsigned ByWeekDayCounter::no_offset = 400;
-
     Counter_ptr ByWeekDayCounter::init(const values_t& values, const RRule_ptr& p) {
-        return Counter_ptr((Counter*)new ByWeekDayCounter(values, p));
+        return std::make_shared<ByWeekDayCounter>(values, p);
     }
 
-    Counter_ptr ByWeekDayCounter::init(const value_t value, const RRule_ptr& p) {
-        values_t values{value};
-        return Counter_ptr((Counter*)new ByWeekDayCounter(values, p));
+    Counter_ptr ByWeekDayCounter::init(value_t value, const RRule_ptr& p) {
+        return std::make_shared<ByWeekDayCounter>(values_t{value}, p);
     }
 
     ByWeekDayCounter::ByWeekDayCounter(const values_t& values, const RRule_ptr& r)
     : CounterT(values)
-    , r(r)
+    , freq(r ? r->freq : RRule::Freq::WEEKLY)
+    , wkst(r ? r->wkst : DateTime::Day::MON)
+    , hasByWeekNo(r && !r->byWeekNo.empty())
+    , hasByMonth(r && !r->byMonth.empty())
+    , resolvedIdx(0)
     {
-        for (RRule::Day_pair id : values) {
-            int index;
-            DateTime::Day dayOfWeek;
-            unpack(id, index, dayOfWeek);
-
-            if (index) {
+        for (const RRule::Day_pair& id : values) {
+            if (id.first != 0) {
                 this->byIndexedDay.push_back(id);
-            }
-            else {
-                this->byDayOfWeek.push_back(dayOfWeek);
+            } else {
+                this->byDayOfWeek.push_back(id.second);
             }
         }
-        this->wrap();
     }
 
     bool ByWeekDayCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
-        // Use full date comparison to correctly handle cross-month/year boundaries
         return from <= now;
     }
 
     void ByWeekDayCounter::wrap() {
-        this->cursor = 0;
-
-        if (this->byIndexedDay.size()) {
-            this->itIndex = this->byIndexedDay.begin();
-        }
-        else {
-            this->itIndex = this->byIndexedDay.end();
-        }
+        this->resolvedIdx = 0;
     }
 
     bool ByWeekDayCounter::reset(const DateStamp& base) {
         this->base = base;
-        this->wrap();
-        this->cursor = 0;
+        this->resolvedOffsets.clear();
+        this->resolvedIdx = 0;
 
-        if (this->r->byWeekNo.size()) {
-            this->span = 7;
-            this->base = this->base;
-            this->base.decDay(DateTime::daysUntil(this->r->wkst, this->base.dayOfWeek()));
-        }
-        else if (this->r->byMonth.size()) {
-            this->span = this->base.daysInMonth();
+        unsigned span = 7;
+        if (this->hasByWeekNo) {
+            span = 7;
+            this->base.decDay(DateTime::daysUntil(this->wkst, this->base.dayOfWeek()));
+        } else if (this->hasByMonth) {
+            span = this->base.daysInMonth();
             this->base.day = 1;
-        }
-        else if (this->r->freq == RRule::Freq::DAILY ||
-            this->r->freq == RRule::Freq::MONTHLY
-        ) {
-            this->span = this->base.daysInMonth();
+        } else if (this->freq == RRule::Freq::DAILY || this->freq == RRule::Freq::MONTHLY) {
+            span = this->base.daysInMonth();
             this->base.day = 1;
-        }
-        else if (this->r->freq == RRule::Freq::YEARLY) {
-            this->span = this->base.daysInYear();
-            this->base.day = 1;
+        } else if (this->freq == RRule::Freq::YEARLY) {
+            span = this->base.daysInYear();
             this->base.month = 1;
+            this->base.day = 1;
+        } else if (this->freq == RRule::Freq::WEEKLY) {
+            span = 7;
+            this->base.decDay(DateTime::daysUntil(this->wkst, this->base.dayOfWeek()));
+        } else {
+            // SECONDLY / MINUTELY / HOURLY: limit within current day/month
+            span = this->base.daysInMonth();
+            this->base.day = 1;
         }
-        else if (this->r->freq == RRule::Freq::WEEKLY) {
-            this->span = 7;
-            this->base = this->base;
-            this->base.decDay(DateTime::daysUntil(this->r->wkst, this->base.dayOfWeek()));
-        }
-        else {
-            throw NotImplementedError("other not implemented");
-        }
-        this->firstDayOfSpan = this->base.dayOfWeek();
 
-        if (!this->next()) {
+        DateTime::Day firstDayOfSpan = this->base.dayOfWeek();
+
+        // Expand unindexed weekdays (e.g., MO, WE, FR) across [0, span)
+        for (DateTime::Day dow : this->byDayOfWeek) {
+            unsigned offset = DateTime::daysUntil(firstDayOfSpan, dow);
+            while (offset < span) {
+                this->resolvedOffsets.push_back(offset);
+                offset += 7u;
+            }
+        }
+
+        // Expand indexed weekdays (e.g., 1MO, -1SU, 5MO) strictly within [0, span)
+        for (const RRule::Day_pair& id : this->byIndexedDay) {
+            int offset = DateTime::daysUntil(firstDayOfSpan, id.first, id.second, span);
+            if (offset >= 0 && static_cast<unsigned>(offset) < span) {
+                this->resolvedOffsets.push_back(static_cast<unsigned>(offset));
+            }
+        }
+
+        if (this->resolvedOffsets.empty()) {
             return false;
         }
+
+        std::sort(this->resolvedOffsets.begin(), this->resolvedOffsets.end());
+        this->resolvedOffsets.erase(
+            std::unique(this->resolvedOffsets.begin(), this->resolvedOffsets.end()),
+            this->resolvedOffsets.end());
         return true;
     }
 
     bool ByWeekDayCounter::next() {
-        this->span_offset = no_offset;
-        if (this->byDayOfWeek.size())
-        {
-            DateTime::Day cursorFirstDay = DateTime::dayOfWeekAfter(this->firstDayOfSpan, this->cursor);
-            std::vector<unsigned> offsets;
-            for (auto dayOfWeek : this->byDayOfWeek) {
-                unsigned offset = DateTime::daysUntil(cursorFirstDay, dayOfWeek);
-                if ((this->cursor + offset) < this->span) {
-                    this->span_offset = std::min(this->span_offset, this->cursor + offset);
-                }
-            }
-        }
-
-        if (this->itIndex != this->byIndexedDay.end()) {
-            unsigned offset;
-            for (;;) {
-                int index;
-                DateTime::Day dayOfWeek;
-                unpack(*this->itIndex, index, dayOfWeek);
-
-                offset = DateTime::daysUntil(this->firstDayOfSpan, index, dayOfWeek, this->span);
-                if (offset < this->cursor) { // In first cycle expect to start part way
-                    ++this->itIndex;
-                    if (this->itIndex != this->byIndexedDay.end()) {
-                        continue;
-                    }
-                    offset = no_offset;
-                }
-                break;
-            }
-
-            if (offset != no_offset) {
-                if (offset <= this->span_offset) {
-                    this->span_offset = offset;
-                    ++this->itIndex;
-                }
-            }
-        }
-
-        if (this->span_offset == no_offset) {
-            this->wrap();
+        ++this->resolvedIdx;
+        if (this->resolvedIdx >= this->resolvedOffsets.size()) {
+            this->resolvedIdx = 0;
             return false;
         }
-        this->cursor = this->span_offset + 1;
-
         return true;
     }
 
     DateStamp ByWeekDayCounter::value() const {
-        if (this->span_offset == no_offset)
-            throw RecurrenceError("No value avaiable");
+        if (this->resolvedIdx >= this->resolvedOffsets.size()) {
+            log_error("%s", "ByWeekDayCounter::value() called with no value available");
+            return DateStamp();
+        }
         DateStamp ds = this->base;
-        ds.incDay(this->span_offset);
+        ds.incDay(this->resolvedOffsets[this->resolvedIdx]);
         return ds;
     }
 }

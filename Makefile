@@ -10,7 +10,7 @@ TEST_CPP:= test/cpp
 .PHONY: test-cpp test-python test-all coverage memory clean
 
 SRC_FILES      := $(wildcard $(SRC)/*.cpp)
-HEADER_FILES   := $(wildcard $(INCLUDE)/uical/*.h)
+HEADER_FILES   := $(wildcard $(INCLUDE)/uICAL/*.h)
 TEST_FILES     := $(wildcard $(TEST_CPP)/*.cpp)
 
 test-cpp: $(BIN)/test

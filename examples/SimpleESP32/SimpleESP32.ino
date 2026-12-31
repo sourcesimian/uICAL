@@ -33,7 +33,7 @@ time_t waitForTime() {
     configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_HOST);
 
     time_t now = time(nullptr);
-    while (now < 8 * 3600 * 2) {
+    while (now < 1700000000) {
         delay(500);
         Serial.print(".");
         now = time(nullptr);
@@ -48,6 +48,15 @@ void halt() {
     }
 }
 
+void printHeapInfo(const char* label) {
+    Serial.printf("[%s] Heap: free=%u, minFree=%u, maxAlloc=%u, total=%u\n",
+                  label,
+                  ESP.getFreeHeap(),
+                  ESP.getMinFreeHeap(),
+                  ESP.getMaxAllocHeap(),
+                  ESP.getHeapSize());
+}
+
 void setup() {
     Serial.begin(115200);
     delay(1000);
@@ -58,49 +67,71 @@ void setup() {
 }
 
 void loop() {
-    Serial.printf("Fetching: %s\n", ICAL_URL);
+    Serial.printf("Fetching: %s (free heap=%u)\n", ICAL_URL, ESP.getFreeHeap());
 
     WiFiClientSecure client;
     client.setInsecure();
 
     HTTPClient https;
+    https.useHTTP10(true);
+    https.setReuse(false);
+    https.setConnectTimeout(15000);
+    https.setTimeout(20000);
+    https.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
     if (!https.begin(client, ICAL_URL)) {
         Serial.println("Unable to connect");
         halt();
     }
 
     int httpCode = https.GET();
-    if (httpCode <= 0) {
-        Serial.printf("GET failed: %s\n", https.errorToString(httpCode).c_str());
+    if (httpCode != HTTP_CODE_OK) {
+        Serial.printf("GET failed: HTTP %d\n", httpCode);
         https.end();
         halt();
     }
-
-    uICAL::Calendar_ptr cal = nullptr;
-    try {
-        uICAL::istream_Stream istm(https.getStream());
-        cal = uICAL::Calendar::load(istm);
-    }
-    catch (uICAL::Error& ex) {
-        Serial.printf("%s: Failed loading calendar\n", ex.message.c_str());
-        https.end();
-        halt();
-    }
-    https.end();
 
     time_t now = time(nullptr);
+    uICAL::DateTime calBegin(static_cast<uICAL::seconds_t>(now));
+    uICAL::DateTime calEnd(static_cast<uICAL::seconds_t>(now + 14 * 86400));
 
-    uICAL::DateTime calBegin(now);
-    uICAL::DateTime calEnd(now + 86400);
+    // Stream directly over HTTPS keeping at most 8 upcoming events in O(k) RAM
+    uICAL::istream_Stream istm(https.getStream(), 12000u);
+    uICAL::ParseOptions opts;
+    opts.maxLineLength = 256;
+    opts.requireEndCalendar = true;
+    opts.skipMalformedEvents = true;
 
-    uICAL::CalendarIter_ptr calIt = uICAL::new_ptr<uICAL::CalendarIter>(cal, calBegin, calEnd);
+    std::vector<uICAL::CalendarEntry> upcoming;
+    uint32_t heapBeforeParse = ESP.getFreeHeap();
+    printHeapInfo("Before parse");
 
-    while (calIt->next()) {
-        uICAL::CalendarEntry_ptr entry = calIt->current();
+    uICAL::Status st = uICAL::Calendar::collectUpcoming(
+        istm, calBegin, calEnd, 8, upcoming, opts);
+
+    uint32_t heapAfterParse = ESP.getFreeHeap();
+    printHeapInfo("After parse");
+    Serial.printf("[Parse delta] free heap change: %ld bytes\n",
+                  static_cast<long>(heapAfterParse) - static_cast<long>(heapBeforeParse));
+
+    https.end();
+    printHeapInfo("After https.end");
+
+    if (!st.ok()) {
+        Serial.printf("Calendar parse failed: %s\n", st.message.c_str());
+        halt();
+    }
+
+    Serial.printf("Parsed %u upcoming events (%lu bytes, free heap=%u):\n",
+                  static_cast<unsigned>(upcoming.size()),
+                  static_cast<unsigned long>(istm.bytesRead()),
+                  ESP.getFreeHeap());
+
+    for (const auto& entry : upcoming) {
         Serial.printf("Event @ %s -> %s : %s\n",
-                       entry->start().as_str().c_str(),
-                       entry->end().as_str().c_str(),
-                       entry->summary().c_str());
+                      entry.start().as_str().c_str(),
+                      entry.end().as_str().c_str(),
+                      entry.summary().c_str());
     }
 
     halt();

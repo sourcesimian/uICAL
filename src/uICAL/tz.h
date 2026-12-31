@@ -5,6 +5,7 @@
 #define uical_tz_h
 
 #include "uICAL/base.h"
+#include "uICAL/types.h"
 
 namespace uICAL {
     class DateStamp;
@@ -14,29 +15,38 @@ namespace uICAL {
         public:
             static TZ_ptr undef();
             static TZ_ptr unaware();
+            static TZ_ptr utc();
 
             TZ();
-            TZ(int offsetMins);
-            TZ(const string& tz);
+            explicit TZ(int offsetMins);
+            explicit TZ(const string& tz);
             TZ(const string& tz, const TZMap_ptr& tzmap);
 
-            seconds_t toUTC(seconds_t timestamp) const;
-            seconds_t fromUTC(seconds_t timestamp) const;
+            // Non-throwing parser for timezone offset strings ("Z", "+HHMM", "-HHMM", etc.)
+            static bool parse(const string& tz, TZ& out);
 
+            seconds_t toUTC(seconds_t localTimestamp) const;
+            seconds_t fromUTC(seconds_t utcTimestamp) const;
+
+            bool is_defined() const;
             bool is_aware() const;
             int offset() const;
+            int offsetAtUTC(seconds_t utcTimestamp) const;
+            string nameAtUTC(seconds_t utcTimestamp) const;
 
-            void str(ostream& out) const;
+            void str(ostream& out) const override;
 
+            static bool parseOffset(const string& offset, int& offsetMinsOut);
             static int parseOffset(const string& offset);
             static void offsetAsString(ostream& out, int offsetMins);
 
         protected:
+            bool defined;
             bool aware;
 
         private:
             int offsetMins;
-            const TZMap_ptr idmap;
+            TZMap_ptr idmap;
             string id;
     };
 }

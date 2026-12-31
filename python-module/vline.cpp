@@ -1,6 +1,8 @@
 /*############################################################################
 # Copyright (c) 2025 Source Simian  :  https://github.com/sourcesimian/uICAL #
 ############################################################################*/
+#include <new>
+
 #include "uICAL/cppstl.h"
 #include "uICAL/types.h"
 #include "uICAL/error.h"
@@ -14,11 +16,10 @@
 #include "vline.h"
 
 namespace uical_python {
-
     static void
     VLine_dealloc(VLineObject *self)
     {
-        self->vline = nullptr;
+        self->vline.~shared_ptr();
         Py_TYPE(self)->tp_free((PyObject *) self);
     }
 
@@ -28,10 +29,9 @@ namespace uical_python {
         std::ignore = args;
         std::ignore = kwds;
 
-        VLineObject *self;
-        self = (VLineObject *) type->tp_alloc(type, 0);
+        VLineObject *self = (VLineObject *) type->tp_alloc(type, 0);
         if (self != NULL) {
-            self->vline = nullptr;
+            new (&self->vline) uICAL::VLine_ptr();
         }
         return (PyObject *) self;
     }
@@ -54,7 +54,7 @@ namespace uical_python {
             self->vline = uICAL::new_ptr<uICAL::VLine>(std::string(line));
             return 0;
         }
-        catch (uICAL::Error& ex) {
+        catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return -1;
         }
@@ -64,10 +64,11 @@ namespace uical_python {
     VLine_str(PyObject *s) {
         VLineObject* self = (VLineObject*)s;
         try {
+            if (!self->vline) return PyUnicode_FromString("<uninitialized VLine>");
             return PyUnicode_FromString(self->vline->as_str().c_str());
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
-            return 0;
+            return NULL;
         }
     }
 
@@ -75,6 +76,7 @@ namespace uical_python {
     VLine_get_name(VLineObject *self, void *closure)
     {
         std::ignore = closure;
+        if (!self->vline) return PyUnicode_FromString("");
         return PyUnicode_FromString(self->vline->name.c_str());
     }
 
@@ -82,6 +84,7 @@ namespace uical_python {
     VLine_get_value(VLineObject *self, void *closure)
     {
         std::ignore = closure;
+        if (!self->vline) return PyUnicode_FromString("");
         return PyUnicode_FromString(self->vline->value.c_str());
     }
 
@@ -93,9 +96,10 @@ namespace uical_python {
             return nullptr;
         }
         try {
+            if (!self->vline) return PyUnicode_FromString("");
             std::string val = self->vline->getParam(std::string(key));
             return PyUnicode_FromString(val.c_str());
-        } catch (uICAL::Error& ex) {
+        } catch (const uICAL::Error& ex) {
             PyErr_SetString(UicalError, ex.message.c_str());
             return nullptr;
         }
@@ -104,12 +108,11 @@ namespace uical_python {
     static PyGetSetDef VLine_getset[] = {
         { (char*)"name", (getter)VLine_get_name, NULL, (char*)"property name", NULL },
         { (char*)"value", (getter)VLine_get_value, NULL, (char*)"property value", NULL },
-        { NULL }  /* Sentinel */
+        { NULL }
     };
 
     static PyMethodDef VLine_methods[] = {
-        {"getParam", (PyCFunction) VLine_get_param, METH_VARARGS,
-            "Get parameter value by key"},
+        {"getParam", (PyCFunction) VLine_get_param, METH_VARARGS, "Get parameter value by key"},
         {NULL, NULL, 0, NULL}
     };
 
@@ -138,7 +141,6 @@ namespace uical_python {
             Py_DECREF(&VLineType);
             return false;
         }
-
         return true;
     }
 }

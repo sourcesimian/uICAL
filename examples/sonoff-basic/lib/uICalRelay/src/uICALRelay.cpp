@@ -87,7 +87,7 @@ bool uICALRelay::processStream(Stream& stm) {
         });
         return true;
     }
-    catch (uICAL::Error ex) {
+    catch (const uICAL::Error& ex) {
         log_error("%s: %s", ex.message.c_str(), "! Failed loading calendar");
         return false;
     }
@@ -148,7 +148,7 @@ unsigned uICALRelay::updateGates(unsigned unixTimeStamp) {
             }
         }
     }
-    catch (uICAL::Error ex) {
+    catch (const uICAL::Error& ex) {
         log_error("%s", ex.message.c_str());
     }
 

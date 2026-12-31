@@ -5,6 +5,7 @@
 #define uical_datespan_h
 
 #include "uICAL/base.h"
+#include "uICAL/types.h"
 
 namespace uICAL {
     class DatePeriod : public Base {
@@ -12,9 +13,12 @@ namespace uICAL {
             DatePeriod();
             DatePeriod(seconds_t span);
 
+            // Parse RFC 5545 DURATION value: [+|-]P(nW | [nD][T[nH][nM][nS]])
+            static bool parse(const string& dur, DatePeriod& out);
+
             seconds_t totalSeconds() const;
 
-            void str(ostream& out) const;
+            void str(ostream& out) const override;
 
         protected:
             seconds_t spanSeconds;

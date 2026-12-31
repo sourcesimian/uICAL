@@ -4,6 +4,8 @@
 #ifndef uical_rrule_h
 #define uical_rrule_h
 
+#include <utility>
+#include <vector>
 #include "uICAL/base.h"
 #include "uICAL/datetime.h"
 
@@ -12,38 +14,33 @@ namespace uICAL {
 
     class RRule : public Base {
         public:
-            RRule(const string& rrule, const DateTime& dtstart);
-
-            void exclude(const DateTime& exclude);
-
-            void str(ostream& out) const;
-
             enum class Freq {
                 NONE, SECONDLY, MINUTELY, HOURLY, DAILY, WEEKLY, MONTHLY, YEARLY,
             };
 
-            friend class RRuleIter;
-            friend class ByWeekDayCounter;
-
             using Day_pair = std::pair<int, DateTime::Day>;
             using Day_vector = std::vector<Day_pair>;
 
-        protected:
-            void parseRRule(const string& rrule);
+            RRule(const string& rrule,
+                  const DateTime& dtstart,
+                  InvalidDateMode invalidDateMode = getInvalidDateMode());
 
-            Day_vector parseByDay(const string& name) const;
-            int parseInt(const string& name) const;
-            std::vector<string> parseArray(const string& value) const;
-            DateTime::Day parseDay(const string& name) const ;
-            DateTime parseDate(const string& name) const;
+            static bool parse(const string& rrule,
+                              const DateTime& dtstart,
+                              RRule_ptr& out,
+                              InvalidDateMode invalidDateMode = getInvalidDateMode(),
+                              string* errorMsg = nullptr);
 
-            const char* dayAsString(DateTime::Day day) const;
-            const char* frequencyAsString(Freq freq) const;
-            string intAsString(int value) const;
-
+            void exclude(const DateTime& exclude);
             bool excluded(const DateTime& now) const;
 
+            void str(ostream& out) const override;
+
+            friend class RRuleIter;
+            friend class ByWeekDayCounter;
+
             const DateTime dtstart;
+            InvalidDateMode invalidDateMode;
 
             Freq freq;
             int interval;
@@ -61,6 +58,18 @@ namespace uICAL {
             std::vector<int> bySetPos;
 
             std::vector<DateTime> excludes;
+
+        protected:
+            struct PrivateTag {};
+            RRule(PrivateTag, const DateTime& dtstart, InvalidDateMode mode);
+
+            bool parseRRule(const string& rrule, string* errorMsg);
+            bool parseByDay(const string& value, Day_vector& out, string* errorMsg) const;
+            static bool parseDay(const string& value, DateTime::Day& out);
+            bool parseDate(const string& value, DateTime& out) const;
+
+            static const char* dayAsString(DateTime::Day day);
+            static const char* frequencyAsString(Freq freq);
     };
 
     ostream& operator << (ostream& out, const RRule::Day_pair& dp);

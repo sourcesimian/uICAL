@@ -9,45 +9,77 @@
 
 namespace uICAL {
     Counter_ptr BySetPosCounter::init(Counter_ptr counter, const values_t& values) {
-        if (values.size()) {
-            return Counter_ptr((Counter*)new BySetPosCounter(counter, values));
+        if (!values.empty() && counter) {
+            return std::make_shared<BySetPosCounter>(std::move(counter), values);
         }
         return counter;
     }
 
     BySetPosCounter::BySetPosCounter(Counter_ptr counter, const values_t& values)
-    : CounterT(values), counter(counter)
+    : CounterT(values)
+    , counter(std::move(counter))
+    , selectedIdx(0)
     {}
 
     bool BySetPosCounter::reset(const DateStamp& base) {
-        if (!this->counter->reset(base)) {
+        this->selected.clear();
+        this->selectedIdx = 0;
+
+        if (!this->counter || !this->counter->reset(base)) {
             return false;
         }
 
-        this->results.clear();
+        std::vector<DateStamp> results;
         do {
-            DateStamp ds = this->counter->value();
-            this->results.push_back(ds);
+            results.push_back(this->counter->value());
         } while (this->counter->next());
-        return CounterT::reset(base);
+
+        const int total = static_cast<int>(results.size());
+        if (total == 0) {
+            return false;
+        }
+
+        // Safely resolve and bounds-check every BYSETPOS index per RFC 5545 §3.3.10
+        for (int pos : this->values) {
+            int idx = (pos > 0) ? (pos - 1) : (total + pos);
+            if (idx >= 0 && idx < total) {
+                this->selected.push_back(results[static_cast<size_t>(idx)]);
+            }
+        }
+
+        if (this->selected.empty()) {
+            return false;
+        }
+
+        std::sort(this->selected.begin(), this->selected.end());
+        this->selected.erase(
+            std::unique(this->selected.begin(), this->selected.end()),
+            this->selected.end());
+        return true;
+    }
+
+    bool BySetPosCounter::next() {
+        ++this->selectedIdx;
+        if (this->selectedIdx >= this->selected.size()) {
+            this->selectedIdx = 0;
+            return false;
+        }
+        return true;
     }
 
     DateStamp BySetPosCounter::value() const {
-        if (*this->it > 0) {
-            return this->results[(*this->it) - 1];
+        if (this->selectedIdx < this->selected.size()) {
+            return this->selected[this->selectedIdx];
         }
-        else {
-            return this->results[this->results.size() + (*this->it)];
-        }
+        return DateStamp();
     }
 
     bool BySetPosCounter::syncLock(const DateStamp& from, const DateStamp& now) const {
-        return this->counter->syncLock(from, now);
+        return this->counter ? this->counter->syncLock(from, now) : true;
     }
 
     void BySetPosCounter::str(ostream& out) const {
-        this->counter->str(out);
+        if (this->counter) this->counter->str(out);
         out << "[" << this->values << "]";
     }
-
 }
